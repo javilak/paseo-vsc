@@ -4,6 +4,7 @@ import { usePanelStore } from ".";
 import {
   DEFAULT_TREE_RAIL_WIDTH,
   migratePanelState,
+  resolveDefaultAgentListOpen,
   selectIsAgentListOpen,
   selectIsCompactFileExplorerOpen,
   setMobilePanelTarget,
@@ -20,6 +21,19 @@ function makePanelState(overrides: Partial<PanelCoreState> = {}): PanelCoreState
     ...overrides,
   };
 }
+
+describe("resolveDefaultAgentListOpen", () => {
+  it.each([
+    { isVscode: true, isWeb: true, expected: false },
+    { isVscode: true, isWeb: false, expected: false },
+    { isVscode: false, isWeb: true, expected: true },
+    { isVscode: false, isWeb: false, expected: false },
+  ])("returns $expected for isVscode=$isVscode and isWeb=$isWeb", (testCase) => {
+    expect(
+      resolveDefaultAgentListOpen({ isWeb: testCase.isWeb, isVscode: testCase.isVscode }),
+    ).toBe(testCase.expected);
+  });
+});
 
 describe("panel-store migration", () => {
   it("defaults hidden-file visibility to showing hidden files", () => {

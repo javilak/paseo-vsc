@@ -26,6 +26,7 @@ import SquarePen from "lucide-react-native/icons/square-pen";
 import SquareTerminal from "lucide-react-native/icons/square-terminal";
 import X from "lucide-react-native/icons/x";
 import { getIsElectron } from "@/constants/platform";
+import { getWorkspaceSurfaceConfig } from "@/workspace/surface-capabilities";
 import { supportsDesktopPaneSplits, useIsCompactFormFactor } from "@/constants/layout";
 import { GIT_ACTION_ICONS } from "@/git/action-icons";
 import { useGitActionRunner, useGitActions } from "@/git/use-actions";
@@ -213,6 +214,7 @@ export function useWorkspaceCommandCenterActions(): void {
   const currentBranch = fields?.currentBranch ?? null;
   const isPinned = fields?.pinnedAt != null;
   const isCompact = useIsCompactFormFactor();
+  const surfaceConfig = getWorkspaceSurfaceConfig();
   const canPin = useHostFeature(serverId, "workspacePinning");
   const supportsSetupObservation = useHostFeature(serverId, "workspaceSetupObservation");
   const canShowSetup = shouldShowWorkspaceSetup(
@@ -312,7 +314,8 @@ export function useWorkspaceCommandCenterActions(): void {
         shortcutKeys,
         capabilities: {
           canSplitPanes: supportsDesktopPaneSplits() && !isCompact,
-          canOpenBrowserTabs: getIsElectron(),
+          canOpenBrowserTabs: getIsElectron() && surfaceConfig.showBrowser,
+          canOpenExplorerPanels: surfaceConfig.showFileExplorer || surfaceConfig.showGitChanges,
           isGit,
           canPin,
           canShowSetup,
@@ -339,6 +342,9 @@ export function useWorkspaceCommandCenterActions(): void {
       activeTabKind,
       canPin,
       canShowSetup,
+      surfaceConfig.showBrowser,
+      surfaceConfig.showFileExplorer,
+      surfaceConfig.showGitChanges,
       copyBranchName,
       copyPath,
       currentBranch,

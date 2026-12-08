@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DiagramColorScheme, MermaidRenderRequest } from "./render-model";
 import { parseMermaidRuntimeMessage, type MermaidRuntimeRenderMessage } from "./runtime/messages";
 import { MermaidRuntimeRequestDriver } from "./runtime/request-driver";
+import { withMermaidRuntimeCspNonce } from "./runtime/csp-nonce";
 
 export interface MermaidRenderedMessage {
   revision: number;
@@ -25,8 +26,10 @@ let runtimeHtmlLoad: Promise<string> | null = null;
 function loadMermaidRuntimeHtml(): Promise<string> {
   runtimeHtmlLoad ??= import("./runtime/html.gen").then(
     ({ mermaidRuntimeHtml }) => {
-      loadedRuntimeHtml = mermaidRuntimeHtml;
-      return mermaidRuntimeHtml;
+      // srcdoc inherits the containing VS Code webview’s nonce-only CSP.
+      const nonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
+      loadedRuntimeHtml = withMermaidRuntimeCspNonce(mermaidRuntimeHtml, nonce);
+      return loadedRuntimeHtml;
     },
     (error: unknown) => {
       runtimeHtmlLoad = null;

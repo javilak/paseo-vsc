@@ -184,7 +184,7 @@ import { ComposerQueueTrack } from "@/composer/queue/track";
 import { ComposerInputCap } from "@/composer/dock";
 import { useHostFeature } from "@/runtime/host-features";
 import { useWorkspaceAttachmentsForScopes } from "@/attachments/workspace-attachments-store";
-import { droppedItemsToSelectedFiles } from "@/composer/attachments/drop";
+import { prepareComposerDroppedItems } from "@/composer/attachments/drop";
 import { getFileTypeLabel } from "@/attachments/file-types";
 import { ComposerGithubPicker } from "./github-picker";
 import {
@@ -205,6 +205,7 @@ import { useComposerForgeAutoAttach } from "./forge-auto-attach";
 import { readClipboardImage } from "./clipboard-image";
 import { normalizeNativePastedImages, type NativePastedFile } from "./native-pasted-image";
 import { PluginResourceAttachmentPill, usePluginAttachmentPicker } from "@/plugins";
+import { getWorkspaceSurfaceConfig } from "@/workspace/surface-capabilities";
 import { resolveClientSlashCommand, type ClientSlashCommand } from "@/client-slash-commands";
 import {
   appendWorkspaceFileAttachment,
@@ -547,6 +548,7 @@ function resolveErrorMessage(error: unknown): string | null {
 interface AttemptStartRealtimeVoiceArgs {
   voice: ReturnType<typeof useVoiceOptional>;
   isConnected: boolean;
+  showVoice: boolean;
   hasAgent: boolean;
   serverId: string;
   agentId: string;
@@ -554,8 +556,8 @@ interface AttemptStartRealtimeVoiceArgs {
 }
 
 function attemptStartRealtimeVoice(args: AttemptStartRealtimeVoiceArgs): void {
-  const { voice, isConnected, hasAgent, serverId, agentId, toastErrorRef } = args;
-  if (!voice || !isConnected || !hasAgent) return;
+  const { voice, isConnected, showVoice, hasAgent, serverId, agentId, toastErrorRef } = args;
+  if (!showVoice || !voice || !isConnected || !hasAgent) return;
   if (voice.isVoiceSwitching) return;
   if (voice.isVoiceModeForAgent(serverId, agentId)) return;
   void voice.startVoice(serverId, agentId).catch((error) => {
@@ -600,6 +602,7 @@ interface ComposerKeyboardActionArgs {
   isAgentRunning: boolean;
   isCancellingAgent: boolean;
   isConnected: boolean;
+  showVoice: boolean;
   handleCancelAgent: () => void;
   focusMessageInputForKeyboardAction: () => void;
 }
@@ -613,6 +616,7 @@ function runComposerKeyboardAction(
     isAgentRunning,
     isCancellingAgent,
     isConnected,
+    showVoice,
     handleCancelAgent,
     focusMessageInputForKeyboardAction,
   } = args;
@@ -630,7 +634,7 @@ function runComposerKeyboardAction(
   }
 
   const passthroughAction = resolveMessageInputPassthroughAction(invocation.actionId);
-  if (!passthroughAction) return DECLINED;
+  if (!showVoice || !passthroughAction) return DECLINED;
   const result = messageInputRef.current?.runKeyboardAction(passthroughAction);
   if (passthroughAction === "dictation-confirm" && result !== true) return DECLINED;
 }
@@ -1217,6 +1221,7 @@ function ComposerContentImpl({
   placeholder,
 }: ComposerContentProps) {
   const mode = resolveComposerInputMode(inputMode);
+  const showVoice = getWorkspaceSurfaceConfig().showVoice;
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const isConnected = useHostRuntimeIsConnected(serverId);
@@ -1998,7 +2003,16 @@ function ComposerContentImpl({
   const handleGenericFilesDropped = useCallback(
     async (items: DroppedItem[]) => {
       try {
-        const files = droppedItemsToSelectedFiles(items);
+        const { currentInput, nextInput, files } = prepareComposerDroppedItems({
+          items,
+          cwd,
+          getLiveText: () => messageInputRef.current?.getText(),
+          getPublishedText: () => textSource.getSnapshot(),
+        });
+        if (nextInput !== currentInput) {
+          replaceUserInput(nextInput, { start: nextInput.length, end: nextInput.length });
+          messageInputRef.current?.focus();
+        }
         if (files.length === 0) return;
         if (!client || !isConnected) {
           toastErrorRef.current(t("composer.errors.daemonClientDisconnected"));
@@ -2013,7 +2027,7 @@ function ComposerContentImpl({
         );
       }
     },
-    [client, focusInput, isConnected, t, uploadSelectedFiles],
+    [client, cwd, focusInput, isConnected, replaceUserInput, t, textSource, uploadSelectedFiles],
   );
 
   const handleRemoveAttachment = useCallback(
@@ -2081,12 +2095,13 @@ function ComposerContentImpl({
     attemptStartRealtimeVoice({
       voice,
       isConnected,
+      showVoice,
       hasAgent,
       serverId,
       agentId,
       toastErrorRef,
     });
-  }, [agentId, hasAgent, isConnected, serverId, voice]);
+  }, [agentId, hasAgent, isConnected, serverId, showVoice, voice]);
 
   const handleRestoreQueuedMessage = useCallback(
     (message: RestoredQueuedMessage) => {
@@ -2176,7 +2191,7 @@ function ComposerContentImpl({
         isVoiceModeForAgent,
         hasAgent,
         isAgentRunning,
-        showVoice: mode.showVoice,
+        showVoice: showVoice && mode.showVoice,
       }) ? (
         <View style={styles.rightControls}>
           <ComposerVoiceModeButton
@@ -2199,6 +2214,7 @@ function ComposerContentImpl({
       isVoiceModeForAgent,
       isVoiceSwitching,
       mode.showVoice,
+      showVoice,
       realtimeVoiceButtonStyle,
       t,
       voiceToggleKeys,
@@ -2621,6 +2637,7 @@ function ComposerContentImpl({
         isAgentRunning={isAgentRunning}
         isCancellingAgent={isCancellingAgent}
         isConnected={isConnected}
+        showVoice={showVoice}
         handleCancelAgent={handleCancelAgent}
         focusMessageInputForKeyboardAction={focusMessageInputForKeyboardAction}
       />

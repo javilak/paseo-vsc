@@ -12,6 +12,7 @@ import Globe from "lucide-react-native/icons/globe";
 import SquarePen from "lucide-react-native/icons/square-pen";
 import SquareTerminal from "lucide-react-native/icons/square-terminal";
 import invariant from "tiny-invariant";
+import { getWorkspaceSurfaceConfig } from "@/workspace/surface-capabilities";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { pluginIconComponent } from "@/plugins/icons";
@@ -24,16 +25,16 @@ import type { NewTabSelection } from "@/workspace-tabs/new-tab";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import { panelCanLaunchInPane, panelSupportsHost, type PaneHost } from "@/panels/panel-manifest";
-import {
-  getPanelRegistration,
-  type PanelIconProps,
-  type PanelPresentation,
-} from "@/panels/panel-registry";
+import type { PanelIconProps } from "@/panels/panel-registry";
 import {
   getTerminalProfileIcon,
   resolveTerminalProfiles,
 } from "@getpaseo/protocol/terminal-profiles";
-import { getBuiltInLaunchOrder, type BuiltInLaunchItemId } from "./internal/catalog";
+import {
+  getBuiltInLaunchOrder,
+  resolveRegisteredLaunchPresentations,
+  type BuiltInLaunchItemId,
+} from "./internal/catalog";
 
 export type WorkspaceTabLaunchPurpose = "primary" | "supporting";
 
@@ -69,6 +70,8 @@ export interface WorkspaceTabLaunchGroup {
 
 const EMPTY_PANE_PANEL_KINDS: readonly WorkspaceTabTarget["kind"][] = [];
 
+const EMPTY_PLUGINS: readonly InstalledPlugin[] = [];
+
 const NewTabLauncherContext = createContext<NewTabLauncher | null>(null);
 
 export function NewTabLauncherProvider({
@@ -91,12 +94,6 @@ const BUILT_IN_SELECTIONS = {
   pullRequest: { kind: "target", target: { kind: "pull_request" } },
 } satisfies Record<BuiltInLaunchItemId, NewTabSelection>;
 
-function getLaunchPresentation(kind: WorkspaceTabTarget["kind"]): PanelPresentation {
-  const registration = getPanelRegistration(kind);
-  invariant(registration?.presentation, `Panel ${kind} has no launch presentation`);
-  return registration.presentation;
-}
-
 export function useWorkspaceTabLaunchCatalog(input: {
   serverId: string;
   purpose: WorkspaceTabLaunchPurpose;
@@ -112,6 +109,9 @@ export function useWorkspaceTabLaunchCatalog(input: {
   const { config } = useDaemonConfig(serverId);
   const plugins = useInstalledPlugins();
   const isCompact = useIsCompactFormFactor();
+  const { showBrowser, showDiff, showFileExplorer, showGitChanges, showPluginClientUi } =
+    getWorkspaceSurfaceConfig();
+  const visiblePlugins = showPluginClientUi ? plugins : EMPTY_PLUGINS;
 
   const launchSelection = useCallback(
     (selection: NewTabSelection) => (destination: WorkspaceTabLaunchDestination) => {
@@ -123,11 +123,15 @@ export function useWorkspaceTabLaunchCatalog(input: {
     router.push(buildSettingsHostSectionRoute(serverId, "terminals") as Href);
   }, [router, serverId]);
 
+  const presentations = useMemo(resolveRegisteredLaunchPresentations, []);
+  const showChangesItem = Boolean(presentations.changes) && launcher.showChanges && showGitChanges;
+  const showDiffItem =
+    Boolean(presentations.diff) && launcher.showChanges && showDiff && !isCompact;
+  const showFilesItem = Boolean(presentations.files) && showFileExplorer;
+  const showBrowserItem = launcher.showBrowser && showBrowser;
+  const showPullRequestItem = Boolean(presentations.pullRequest) && launcher.showPullRequest;
+
   return useMemo(() => {
-    const changesPresentation = getLaunchPresentation("changes_tree");
-    const diffPresentation = getLaunchPresentation("working_diff");
-    const filesPresentation = getLaunchPresentation("files");
-    const pullRequestPresentation = getLaunchPresentation("pull_request");
     const builtIns: Record<BuiltInLaunchItemId, WorkspaceTabLaunchItem & { hidden?: boolean }> = {
       agent: {
         id: "agent",
@@ -149,31 +153,32 @@ export function useWorkspaceTabLaunchCatalog(input: {
       },
       changes: {
         id: "changes",
-        label: changesPresentation.label(t),
-        Icon: changesPresentation.icon,
+        label: presentations.changes?.label(t) ?? "",
+        Icon: presentations.changes?.icon,
         disabled: false,
         panelKind: "changes_tree",
-        hidden: !launcher.showChanges,
+        hidden: !showChangesItem,
         launch: launchSelection(BUILT_IN_SELECTIONS.changes),
       },
       diff: {
         id: "diff",
-        label: diffPresentation.label(t),
-        Icon: diffPresentation.icon,
+        label: presentations.diff?.label(t) ?? "",
+        Icon: presentations.diff?.icon,
         shortcutActionId: "paseo/workspace.tab.target.changes",
         disabled: false,
         panelKind: "working_diff",
         // Compact Changes shows each file's diff inline, so a separate Diff panel is redundant.
-        hidden: !launcher.showChanges || isCompact,
+        hidden: !showDiffItem,
         launch: launchSelection(BUILT_IN_SELECTIONS.diff),
       },
       files: {
         id: "files",
-        label: filesPresentation.label(t),
-        Icon: filesPresentation.icon,
+        label: presentations.files?.label(t) ?? "",
+        Icon: presentations.files?.icon,
         shortcutActionId: "paseo/workspace.tab.target.files",
         disabled: false,
         panelKind: "files",
+        hidden: !showFilesItem,
         launch: launchSelection(BUILT_IN_SELECTIONS.files),
       },
       browser: {
@@ -183,16 +188,16 @@ export function useWorkspaceTabLaunchCatalog(input: {
         shortcutActionId: "paseo/workspace.tab.target.browser",
         disabled: false,
         panelKind: "browser",
-        hidden: !launcher.showBrowser,
+        hidden: !showBrowserItem,
         launch: launchSelection(BUILT_IN_SELECTIONS.browser),
       },
       pullRequest: {
         id: "pull-request",
-        label: pullRequestPresentation.label(t),
-        Icon: pullRequestPresentation.icon,
+        label: presentations.pullRequest?.label(t) ?? "",
+        Icon: presentations.pullRequest?.icon,
         disabled: false,
         panelKind: "pull_request",
-        hidden: !launcher.showPullRequest,
+        hidden: !showPullRequestItem,
         launch: launchSelection(BUILT_IN_SELECTIONS.pullRequest),
       },
     };
@@ -202,7 +207,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
     });
 
     const pluginItems = buildPluginWorkspaceTabLaunchItems({
-      plugins,
+      plugins: visiblePlugins,
       serverId,
       host,
       launchSelection,
@@ -241,10 +246,15 @@ export function useWorkspaceTabLaunchCatalog(input: {
   }, [
     config?.terminalProfiles,
     editTerminalProfiles,
-    isCompact,
+    presentations,
+    showBrowserItem,
+    showChangesItem,
+    showDiffItem,
+    showFilesItem,
+    showPullRequestItem,
     launchSelection,
     launcher,
-    plugins,
+    visiblePlugins,
     purpose,
     host,
     surface,

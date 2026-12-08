@@ -11,6 +11,7 @@ import {
   CHAT_OUTLINE_GUTTER_INSET,
   CHAT_OUTLINE_MIN_PANEL_WIDTH,
 } from "@/agent-stream/chat-outline/geometry";
+import { getIsVscode } from "@/constants/platform";
 import { resolveContentMaxWidth, useSettings } from "@/hooks/use-settings";
 import { useSessionStore } from "@/stores/session-store";
 import { CHAT_COLUMN_BASE_GUTTER, resolveChatColumnGutters } from "./gutters";
@@ -96,7 +97,7 @@ export function ChatColumnRailSurface({ serverId, children }: ChatColumnRailSurf
   }, []);
 
   const enabled = supportsChatOutline && chatOutlineEnabled;
-  const inset = enabled && !isBelow ? CHAT_OUTLINE_GUTTER_INSET : 0;
+  const inset = enabled && (!isBelow || getIsVscode()) ? CHAT_OUTLINE_GUTTER_INSET : 0;
 
   useLayoutEffect(() => {
     if (inset > 0) {

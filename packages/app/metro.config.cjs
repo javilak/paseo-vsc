@@ -22,6 +22,10 @@ if (!config.resolver.assetExts.includes("woff2")) {
 }
 // The suffix invalidates transform caches written before inline requires.
 config.cacheVersion = `${isWatchdogBuild ? "watchdog" : "standard"}-inline-requires`;
+if (customWebPlatform === "vscode") {
+  config.cacheVersion += "-vscode";
+  config.transformer.assetRegistryPath = path.join(appSrcRoot, "desktop/vscode/asset-registry.cjs");
+}
 
 // Inline requires: a named, default or namespace import becomes a `require` at each use, so a
 // module evaluates when the code that uses it first runs, not when the bundle loads. Cold start
@@ -96,6 +100,17 @@ function resolveWithCustomWebOverlay(context, moduleName, platform) {
 }
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (
+    platform === "web" &&
+    customWebPlatform === "vscode" &&
+    moduleName === "./buildUrlForBundle" &&
+    /[/\\]expo[/\\]src[/\\]async-require[/\\]loadBundle\.ts$/.test(context.originModulePath)
+  ) {
+    return {
+      type: "sourceFile",
+      filePath: path.join(appSrcRoot, "desktop/vscode/asset-url.web.ts"),
+    };
+  }
   if (
     isWatchdogBuild &&
     platform === "android" &&

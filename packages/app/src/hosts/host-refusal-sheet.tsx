@@ -16,6 +16,7 @@ import { Field, FormTextInput } from "@/components/ui/form-field";
 import { iconButtonChromeGlyphSize } from "@/components/ui/icon-button-chrome";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { getIsElectron, isWeb } from "@/constants/platform";
+import { getVscodeHost } from "@/desktop/vscode/host";
 import {
   getHostRefusalActionLabel,
   isPasswordRefusal,
@@ -199,7 +200,14 @@ function HostRefusalSheet({
     [effectiveRejection, hostName, t],
   );
 
-  const showPasswordForm = effectiveRejection !== null && isPasswordRefusal(effectiveRejection);
+  const isBridgePassword = hosts.some(
+    (host) =>
+      host.serverId === serverId &&
+      host.connections.some((connection) => connection.type === "directTcpBridge"),
+  );
+  const showPasswordForm =
+    !isBridgePassword && effectiveRejection !== null && isPasswordRefusal(effectiveRejection);
+  const refusalError = errorMessage ?? actionErrorMessage;
 
   const header = useMemo<SheetHeader>(
     () => ({
@@ -273,6 +281,19 @@ function HostRefusalSheet({
   const executeNonPasswordAction = useCallback(
     async (action: HostRefusalAction) => {
       if (isSubmitting) return;
+      if (isBridgePassword && action.kind === "enter_password") {
+        setIsSubmitting(true);
+        setErrorMessage(null);
+        try {
+          await getVscodeHost()?.invoke?.("vscode_set_daemon_password");
+          dismissHostRefusalSheet(serverId, episode);
+        } catch (error) {
+          setErrorMessage(error instanceof Error ? error.message : String(error));
+        } finally {
+          setIsSubmitting(false);
+        }
+        return;
+      }
       if (action.kind === "retry") {
         setIsSubmitting(true);
         setHostRefusalSubmitting(serverId);
@@ -304,7 +325,7 @@ function HostRefusalSheet({
       dismissHostRefusalSheet(serverId, episode);
       runRefusalAction(action);
     },
-    [effectiveRejection, episode, isSubmitting, runRefusalAction, serverId, t],
+    [effectiveRejection, episode, isBridgePassword, isSubmitting, runRefusalAction, serverId, t],
   );
 
   const handlePrimaryPress = useCallback(() => {
@@ -400,7 +421,7 @@ function HostRefusalSheet({
             serverId={serverId}
             controlSize={controlSize}
             resetCount={resetCount}
-            errorMessage={errorMessage ?? actionErrorMessage}
+            errorMessage={refusalError}
             isPasswordVisible={isPasswordVisible}
             isSubmitting={isSubmitting}
             onChangeText={handlePasswordChange}
@@ -409,11 +430,11 @@ function HostRefusalSheet({
           />
         ) : null}
 
-        {!showPasswordForm && actionErrorMessage ? (
+        {!showPasswordForm && refusalError ? (
           <InlineAlert
             size="sm"
             variant="error"
-            title={actionErrorMessage}
+            title={refusalError}
             testID="host-refusal-sheet-error"
           />
         ) : null}

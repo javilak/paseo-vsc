@@ -109,6 +109,7 @@ import { legacyFavoriteProfileMigration } from "@/agent-profiles/migration";
 import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { desktopWindowChromeHost } from "@/desktop/window-chrome-host";
 import { getDesktopHost } from "@/desktop/host";
+import { getVscodeHost } from "@/desktop/vscode/host";
 import { loadDesktopSettings } from "@/desktop/settings/desktop-settings";
 import { RosettaCalloutSource } from "@/desktop/updates/rosetta-callout-source";
 import { UpdateCalloutSource } from "@/desktop/updates/update-callout-source";
@@ -285,6 +286,20 @@ function HostRuntimeBootstrapProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const store = getHostRuntimeStore();
     return bindHostRuntimeAppState(store, AppState);
+  }, []);
+
+  useEffect(() => {
+    const on = getVscodeHost()?.events?.on;
+    if (!on) return;
+    const subscription = on("vscode-daemon-password-changed", () => {
+      void getHostRuntimeStore().retryVscodeDaemon();
+    });
+    return () => {
+      void Promise.resolve(subscription).then((unsubscribe) => {
+        unsubscribe();
+        return undefined;
+      });
+    };
   }, []);
 
   const [isWaitingForHost, setIsWaitingForHost] = useState(true);

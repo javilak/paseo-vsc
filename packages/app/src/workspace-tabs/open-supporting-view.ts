@@ -19,11 +19,16 @@ import {
   openPreferredWorkspaceTarget,
   openWorkspaceTargetAtLocation,
 } from "@/workspace-tabs/open-beside";
+import {
+  getWorkspaceSurfaceConfig,
+  type WorkspaceSurfaceConfig,
+} from "@/workspace/surface-capabilities";
 
 interface WorkspaceViewInput {
   isCompact: boolean;
   workspaceKey: string | null;
   supportsPaneSplits?: boolean;
+  surfaceConfig?: WorkspaceSurfaceConfig;
 }
 
 interface OpenWorkspaceChangesInput extends WorkspaceViewInput {
@@ -68,6 +73,14 @@ export function openComposerChanges(input: OpenWorkspaceChangesInput): string | 
 /** Opens the workspace pull request at its semantic destination. */
 export function openWorkspacePullRequest(input: OpenWorkspacePullRequestInput): string | null {
   if (!input.workspaceKey) return null;
+  const surface = input.surfaceConfig ?? getWorkspaceSurfaceConfig();
+  if (!surface.showFileExplorer && !surface.showGitChanges) {
+    return openWorkspaceTargetAtLocation({
+      workspaceKey: input.workspaceKey,
+      target: { kind: "pull_request" },
+      location: "main",
+    });
+  }
   let tabId: string | null;
   if (supportingViewsBelongInExplorer(input) || input.destination === "explorer") {
     const store = useWorkspaceLayoutStore.getState();
@@ -93,7 +106,10 @@ export function openWorkspacePullRequest(input: OpenWorkspacePullRequestInput): 
 export function autoOpenWorkspacePullRequest(input: {
   workspaceKey: string | null;
   destination: PullRequestOpenLocation;
+  surfaceConfig?: WorkspaceSurfaceConfig;
 }): string | null {
+  const surface = input.surfaceConfig ?? getWorkspaceSurfaceConfig();
+  if (!surface.showFileExplorer && !surface.showGitChanges) return null;
   if (!input.workspaceKey) return null;
   const workspaceKey = input.workspaceKey;
   const store = useWorkspaceLayoutStore.getState();

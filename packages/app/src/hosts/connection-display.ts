@@ -81,6 +81,7 @@ export function describeActiveConnection(
       return { kind: "ssh", endpoint: connection.endpoint };
     case "routed":
       return { kind: "routed", endpoint: connection.endpoint };
+    case "directTcpBridge":
     case "directTcp": {
       if (options?.isLocalHost && isLoopbackEndpoint(connection.endpoint)) {
         return { kind: "local" };
@@ -107,6 +108,7 @@ export function describeHostConnection(
       return { kind: "ssh", endpoint: connection.host };
     case "routed":
       return { kind: "routed", endpoint: connection.originServerId };
+    case "directTcpBridge":
     case "directTcp": {
       if (options?.isLocalHost && isLoopbackEndpoint(connection.endpoint)) {
         return { kind: "local" };

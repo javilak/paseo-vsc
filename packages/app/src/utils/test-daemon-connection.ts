@@ -151,13 +151,13 @@ export function getConnectionAuthFailureReason(error: unknown): DaemonAuthFailur
   return getDaemonAuthFailureReason(error);
 }
 
-function resolveConnectionCredentials(
+export function resolveConnectionCredentials(
   connection: HostConnection,
   options:
     | { password?: string; localCredential?: DaemonClientConfig["localCredential"] }
     | undefined,
 ): Pick<DaemonClientConfig, "password" | "localCredential"> {
-  const password = options?.password;
+  const password = connection.type === "directTcpBridge" ? undefined : options?.password;
   return {
     ...(password ? { password } : {}),
     ...(options?.localCredential ? { localCredential: options.localCredential } : {}),
@@ -201,8 +201,7 @@ export async function buildClientConfig(
     ...(options.capabilities ? { capabilities: options.capabilities } : {}),
     ...(options.trace ? { trace: options.trace } : {}),
     createPluginClientBundleStore: options.createPluginClientBundleStore,
-    ...((connection.type === "directSocket" || connection.type === "directPipe") &&
-    desktopTransportFactory
+    ...(usesDesktopTransport(connection) && desktopTransportFactory
       ? { transportFactory: desktopTransportFactory }
       : {}),
   };
@@ -213,6 +212,16 @@ export async function buildClientConfig(
       url: deps.buildDesktopTransportUrl({
         transportType: connection.type === "directSocket" ? "socket" : "pipe",
         transportPath: connection.path,
+      }),
+    };
+  }
+
+  if (connection.type === "directTcpBridge") {
+    return {
+      ...base,
+      url: deps.buildDesktopTransportUrl({
+        transportType: "tcp",
+        endpoint: connection.endpoint,
       }),
     };
   }
@@ -250,6 +259,14 @@ export async function buildClientConfig(
       ...(connection.minimumSecurityMode ? { minimumMode: connection.minimumSecurityMode } : {}),
     },
   };
+}
+
+function usesDesktopTransport(connection: HostConnection): boolean {
+  return (
+    connection.type === "directSocket" ||
+    connection.type === "directPipe" ||
+    connection.type === "directTcpBridge"
+  );
 }
 
 export function connectAndProbe(

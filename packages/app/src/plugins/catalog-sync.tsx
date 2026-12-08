@@ -8,6 +8,7 @@ import { pluginExecutionApprovals } from "./execution-approval";
 import { pluginListQueryKey } from "./plugin-list";
 import { pluginRegistry } from "./registry";
 import { syncPluginCatalog } from "./catalog-sync-model";
+import { getWorkspaceSurfaceConfig } from "@/workspace/surface-capabilities";
 
 export function PluginCatalogSync({
   serverId,
@@ -18,7 +19,8 @@ export function PluginCatalogSync({
 }) {
   const audio = useVoiceAudioEngineOptional();
   const connected = useHostRuntimeIsConnected(serverId);
-  const supported = useHostFeatureAvailability(serverId, "plugins");
+  const hostSupportsPlugins = useHostFeatureAvailability(serverId, "plugins");
+  const supported = getWorkspaceSurfaceConfig().showPluginClientUi ? hostSupportsPlugins : false;
   const supportsProviderSnapshots = useHostFeature(serverId, "providersSnapshot");
   const pluginManagementSupported = useHostFeature(serverId, "pluginManagement");
   const queryClient = useQueryClient();

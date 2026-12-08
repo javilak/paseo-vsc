@@ -77,6 +77,12 @@ import {
   syncPaneTabFocusHistory,
   type PaneTabFocusHistory,
 } from "@/stores/workspace-tab-focus-policy";
+import {
+  getWorkspaceSurfaceConfig,
+  isWorkspaceTabTargetSupported,
+  supportsWorkspaceExplorer,
+  type WorkspaceSurfaceConfig,
+} from "@/workspace/surface-capabilities";
 
 export {
   AMBIENT_PLACEMENT,
@@ -496,7 +502,69 @@ function getWorkspaceLayout(
   state: Record<string, WorkspaceLayout>,
   workspaceKey: string,
 ): WorkspaceLayout {
-  return normalizeLayout(state[workspaceKey] ?? createWorkspaceLayoutWithExplorerSidebar());
+  return sanitizeWorkspaceLayoutForSurface(
+    normalizeLayout(state[workspaceKey] ?? createWorkspaceLayoutWithExplorerSidebar()),
+  );
+}
+
+export function sanitizeWorkspaceLayoutForSurface(
+  layout: WorkspaceLayout,
+  config: WorkspaceSurfaceConfig = getWorkspaceSurfaceConfig(),
+): WorkspaceLayout {
+  let root = layout.root;
+  for (const tab of collectAllTabs(root)) {
+    if (!isWorkspaceTabTargetSupported(tab.target, config)) {
+      root = removeTabFromTree(root, tab.tabId);
+    }
+  }
+  return normalizeLayout({ ...layout, root });
+}
+
+function removeRestoredExplorerSidebar(
+  layout: WorkspaceLayout,
+  registeredPaneId: string | null | undefined,
+  createNodeId: WorkspaceLayoutIdSource["createNodeId"],
+): { layout: WorkspaceLayout; explorerRemoved: boolean } {
+  const explorerPaneId = resolveExplorerSidebarPaneId(layout, registeredPaneId);
+  const explorerPane = findPaneById(layout.root, explorerPaneId);
+  if (!explorerPaneId || !explorerPane) {
+    return { layout, explorerRemoved: true };
+  }
+
+  const restored = restoreWorkspaceLayout(layout, explorerPaneId, createNodeId);
+  const visibleOrdinaryPanes = collectAllPanes(restored.root).filter(
+    (pane) => pane.id !== explorerPaneId,
+  );
+  const ordinaryPane =
+    visibleOrdinaryPanes.find((pane) => pane.id === DEFAULT_PANE_ID) ??
+    visibleOrdinaryPanes[0] ??
+    null;
+  if (!ordinaryPane) {
+    return { layout: restored, explorerRemoved: false };
+  }
+
+  let relocated = restored;
+  for (const tabId of explorerPane.tabIds) {
+    const moved = moveTabToPaneInLayout({
+      layout: relocated,
+      explorerSidebarPaneId: explorerPaneId,
+      tabId,
+      toPaneId: ordinaryPane.id,
+    });
+    if (!moved) {
+      return { layout: restored, explorerRemoved: false };
+    }
+    relocated = moved;
+  }
+  const withoutExplorer = normalizeLayout({
+    ...relocated,
+    root: removePaneFromTree(relocated.root, explorerPaneId),
+    focusedPaneId: ordinaryPane.id,
+  });
+  if (findPaneById(withoutExplorer.root, explorerPaneId)) {
+    return { layout: restored, explorerRemoved: false };
+  }
+  return { layout: withoutExplorer, explorerRemoved: true };
 }
 
 function keepWorkspaceFocusOutOfExplorerSidebar(
@@ -1136,9 +1204,40 @@ function advancePanelRevision(
   };
 }
 
+function prepareOpenTabSurface(
+  state: WorkspaceLayoutStore,
+  workspaceKey: string,
+  surface: WorkspaceSurfaceConfig,
+  ids: WorkspaceLayoutIdSource,
+) {
+  if (supportsWorkspaceExplorer(surface)) return { placementState: state, explorerRemoved: false };
+  const layout = sanitizeWorkspaceLayoutForSurface(
+    normalizeLayout(state.layoutByWorkspace[workspaceKey] ?? createDefaultLayout()),
+    surface,
+  );
+  const { layout: nextLayout, explorerRemoved } = removeRestoredExplorerSidebar(
+    layout,
+    state.explorerSidebarPaneIdByWorkspace[workspaceKey],
+    ids.createNodeId,
+  );
+  if (!explorerRemoved) return { placementState: state, explorerRemoved };
+  return {
+    placementState: {
+      ...state,
+      layoutByWorkspace: { ...state.layoutByWorkspace, [workspaceKey]: nextLayout },
+      explorerSidebarPaneIdByWorkspace: {
+        ...state.explorerSidebarPaneIdByWorkspace,
+        [workspaceKey]: null,
+      },
+    },
+    explorerRemoved,
+  };
+}
+
 export function createWorkspaceLayoutStore(
   ids: WorkspaceLayoutIdSource = defaultWorkspaceLayoutIds,
   storage: StateStorage = AsyncStorage,
+  resolveSurfaceConfig: () => WorkspaceSurfaceConfig = getWorkspaceSurfaceConfig,
 ) {
   return create<WorkspaceLayoutStore>()(
     persist(
@@ -1199,7 +1298,12 @@ export function createWorkspaceLayoutStore(
         openTab: (input) => {
           const normalizedWorkspaceKey = trimNonEmpty(input.workspaceKey);
           const normalizedTarget = normalizeWorkspaceTabTarget(input.target);
-          if (!normalizedWorkspaceKey || !normalizedTarget) {
+          const surface = resolveSurfaceConfig();
+          if (
+            !normalizedWorkspaceKey ||
+            !normalizedTarget ||
+            !isWorkspaceTabTargetSupported(normalizedTarget, surface)
+          ) {
             return null;
           }
           const parentTabId = resolveOpenParentTabId(
@@ -1253,8 +1357,14 @@ export function createWorkspaceLayoutStore(
             }));
             return sheet.tab.tabId;
           }
-          const placement = getOpenTabPlacement(
+          const { placementState, explorerRemoved } = prepareOpenTabSurface(
             get(),
+            normalizedWorkspaceKey,
+            surface,
+            ids,
+          );
+          const placement = getOpenTabPlacement(
+            placementState,
             normalizedWorkspaceKey,
             normalizedTarget,
             input.placement,
@@ -1335,6 +1445,12 @@ export function createWorkspaceLayoutStore(
                   normalizedTarget.agentId,
                 )
               : state.pinnedAgentIdsByWorkspace,
+            explorerSidebarPaneIdByWorkspace: explorerRemoved
+              ? {
+                  ...state.explorerSidebarPaneIdByWorkspace,
+                  [normalizedWorkspaceKey]: null,
+                }
+              : state.explorerSidebarPaneIdByWorkspace,
             ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, finalLayout),
           }));
           return result.tabId;
@@ -1366,6 +1482,7 @@ export function createWorkspaceLayoutStore(
           return promoted.tabId;
         },
         ensureExplorerSidebar: (workspaceKey) => {
+          if (!supportsWorkspaceExplorer(resolveSurfaceConfig())) return null;
           const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
           if (!normalizedWorkspaceKey) {
             return null;
@@ -1651,7 +1768,13 @@ export function createWorkspaceLayoutStore(
           const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
           const normalizedTabId = trimNonEmpty(tabId);
           const normalizedTarget = normalizeWorkspaceTabTarget(target);
-          if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedTarget) return null;
+          if (
+            !normalizedWorkspaceKey ||
+            !normalizedTabId ||
+            !normalizedTarget ||
+            !isWorkspaceTabTargetSupported(normalizedTarget, resolveSurfaceConfig())
+          )
+            return null;
           if (findSheet(get(), normalizedWorkspaceKey, normalizedTabId)) {
             const policy = resolveCompactSheetPolicy(normalizedWorkspaceKey, normalizedTarget);
             const next: WorkspaceLayoutStore = {
@@ -2412,8 +2535,33 @@ export function createWorkspaceLayoutStore(
           for (const [workspaceKey, persistedLayout] of Object.entries(
             result.data.layoutByWorkspace,
           )) {
-            const restoredLayout = restoreWorkspaceLayout(
+            const surface = resolveSurfaceConfig();
+            const sanitizedLayout = sanitizeWorkspaceLayoutForSurface(
               stripEphemeralTabsFromLayout(persistedLayout),
+              surface,
+            );
+            if (!surface.showFileExplorer && !surface.showGitChanges) {
+              const explorerPaneId = resolveExplorerSidebarPaneId(
+                persistedLayout,
+                explorerSidebarPaneIdByWorkspace[workspaceKey],
+              );
+              const relocation = removeRestoredExplorerSidebar(
+                sanitizedLayout,
+                explorerPaneId,
+                ids.createNodeId,
+              );
+              layoutByWorkspace[workspaceKey] = restoreWorkspaceLayout(
+                relocation.layout,
+                relocation.explorerRemoved ? null : explorerPaneId,
+                ids.createNodeId,
+              );
+              explorerSidebarPaneIdByWorkspace[workspaceKey] = relocation.explorerRemoved
+                ? null
+                : explorerPaneId;
+              continue;
+            }
+            const restoredLayout = restoreWorkspaceLayout(
+              sanitizedLayout,
               resolveExplorerSidebarPaneId(
                 persistedLayout,
                 explorerSidebarPaneIdByWorkspace[workspaceKey],

@@ -65,6 +65,10 @@ import {
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { recordRenderProfileReasons, RenderProfile } from "@/utils/render-profiler";
 import { isNative } from "@/constants/platform";
+import {
+  getWorkspaceSurfaceConfig,
+  shouldRenderWorkspaceExplorer,
+} from "@/workspace/surface-capabilities";
 
 interface SplitContainerProps {
   layout: WorkspaceLayout;
@@ -244,10 +248,13 @@ export function SplitContainer({
   const explorerPane = explorerSidebarPaneId
     ? collectAllPanes(layout.root).find((pane) => pane.id === explorerSidebarPaneId)
     : null;
-  const mainColumnWindowChromeCorners =
-    !focusModeEnabled && explorerPane && !explorerPane.hidden
-      ? removeWindowChromeCorner(inheritedWindowChromeCorners, "top-right")
-      : inheritedWindowChromeCorners;
+  const mainColumnWindowChromeCorners = shouldRenderWorkspaceExplorer({
+    config: getWorkspaceSurfaceConfig(),
+    explorerPaneVisible: Boolean(explorerPane && !explorerPane.hidden),
+    focusModeEnabled: Boolean(focusModeEnabled),
+  })
+    ? removeWindowChromeCorner(inheritedWindowChromeCorners, "top-right")
+    : inheritedWindowChromeCorners;
   const mainColumnStyle = styles.mainColumn;
   const renderRoot = useMemo(() => wrapRootPaneForStableMount(splitRoot.root), [splitRoot.root]);
   const panesShareWorkspaceHeader = hasMultipleVisiblePanes(splitRoot.root);
