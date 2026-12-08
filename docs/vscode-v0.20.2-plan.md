@@ -38,7 +38,7 @@
 
 ## 本地交付
 
-- 候选包是 `hinnes.paseo-vscode@0.20.2`，清单保留 VS Code 1.96 的最低版本。VSIX 只包含扩展、Webview 和静态资源。现有本机 daemon 在 `127.0.0.1:6768`，状态接口报告 `0.20.2`。
+- 候选包是 `hinnes.paseo-vscode@0.20.2`，清单保留 VS Code 1.96 的最低版本。VSIX 只包含扩展、Webview 和静态资源。最终 VSIX 解包后在独立 VS Code 配置中打开 Webview，并与本机现有的 `127.0.0.1:6768` 完成 WebSocket 握手。daemon 返回 `0.20.2` 和与状态接口一致的 server ID。Windows 也能访问该状态接口。
 - 已验证干净安装、VSIX 构建、Linux VS Code 1.96.0 / 1.149.0 smoke、Windows 1.149.0 smoke 和独立配置下的 VSIX 安装。Linux CDP 通过工作区自动打开、剪贴板快捷键、文件拖入引用、Mermaid 流式渲染及全屏、文件跳转到第 3 行和 CSP 检查。
 - 隔离测试验证了无密码连接、密码变更、含空格的密码、错误密码、双向 deflate-raw，以及 0.11.4 和 0.8.0 daemon 认证。旧版 VSIX 与校验值保留在本地作为回退。
 - GitHub Fork 和 PR 需要可用的 GitHub 登录。Remote WSL、Remote SSH 和 Windows 实际鼠标拖入仍待对应环境验证。
