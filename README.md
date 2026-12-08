@@ -1,3 +1,9 @@
+# Paseo for VS Code (Unofficial)
+
+This branch packages the Paseo web app as a VS Code extension. The extension runs on the workspace host and connects to a separately installed Paseo daemon. See the [VS Code extension guide](docs/vscode-extension.md) for installation and configuration.
+
+---
+
 <p align="center">
   <img src="packages/website/public/logo.svg" width="64" height="64" alt="Paseo logo">
 </p>

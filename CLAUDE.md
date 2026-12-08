@@ -13,6 +13,7 @@ This is an npm workspace monorepo:
 - `packages/cli` — Docker-style CLI (`paseo run/ls/logs/wait`)
 - `packages/relay` — E2E encrypted relay for remote access
 - `packages/desktop` — Electron desktop wrapper
+- `packages/vscode` — VS Code extension and packaged web client
 - `packages/website` — Marketing site (paseo.sh)
 
 ## Docs
@@ -70,6 +71,9 @@ At the start of non-trivial work, list `docs/` and skim anything relevant to the
 | [docs/browser-capture-harness.md](docs/browser-capture-harness.md)   | Real-Electron browser screenshot harness and compositor-surface gotcha                                                          |
 | [docs/android.md](docs/android.md)                                   | App variants, local/cloud builds, EAS workflows, version codes, F-Droid source builds and store metadata                        |
 | [docs/docker.md](docs/docker.md)                                     | Running the daemon and bundled web UI in Docker, volumes, agent images, security                                                |
+| [docs/vscode-extension.md](docs/vscode-extension.md)                 | VS Code extension install, daemon discovery, bridge, and limitations                                                            |
+| [docs/vscode-ci.md](docs/vscode-ci.md)                               | VS Code extension builds, smoke tests, and Marketplace workflow                                                                 |
+| [docs/vscode-v0.20.2-plan.md](docs/vscode-v0.20.2-plan.md)           | VS Code 0.20.2 port and acceptance checks                                                                                       |
 | [docs/release.md](docs/release.md)                                   | Release playbook, draft releases, completion checklist                                                                          |
 | [docs/terminal-worker.md](docs/terminal-worker.md)                   | Terminal worker process model, socket/record/secret, protocol-bump rule and draining, the worker's file copy, Windows desktop   |
 | [docs/terminal-activity.md](docs/terminal-activity.md)               | Terminal activity indicators — source-agnostic tracker, agent hook reporting, adding a new hook provider                        |

@@ -557,6 +557,8 @@ For tighter loops, you can rebuild a single workspace:
 - Changed `packages/server/src/*`, `packages/cli/src/*`, `packages/relay/src/*`, or `packages/highlight/src/*`: `npm run build:server`.
 - Changed app build dependencies: `npm run build:app-deps`.
 
+Build the VS Code extension with `npm run build:vscode`. See the [VS Code extension guide](vscode-extension.md#developer-notes) for testing and installation.
+
 ## Dependency patches
 
 `patches/*.patch` are applied by `scripts/postinstall-patches.mjs` on every install. A patch only
