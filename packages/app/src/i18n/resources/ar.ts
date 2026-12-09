@@ -2695,6 +2695,7 @@ export const ar: TranslationResources = {
       resettingNow: "تتم إعادة التعيين الآن",
       resetsIn: "تتم إعادة التعيين خلال {{duration}}",
       retryingIn: "إعادة المحاولة خلال {{duration}}",
+      deferredRetry: "تم بلوغ حد المعدل · إعادة المحاولة خلال {{duration}}",
       resetsAtWeekday: "{{weekday}} {{time}}",
       resetsAtDate: "{{date}}، {{time}}",
       limitReached: "تم بلوغ الحد",

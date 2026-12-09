@@ -2721,6 +2721,7 @@ export const ru: TranslationResources = {
       resettingNow: "сброс сейчас",
       resetsIn: "сброс через {{duration}}",
       retryingIn: "Повтор через {{duration}}",
+      deferredRetry: "Лимит запросов · повтор через {{duration}}",
       resetsAtWeekday: "{{weekday}} {{time}}",
       resetsAtDate: "{{date}}, {{time}}",
       limitReached: "Лимит исчерпан",

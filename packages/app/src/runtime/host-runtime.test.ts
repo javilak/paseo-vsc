@@ -6582,6 +6582,7 @@ describe("VS Code bridge host runtime", () => {
             },
             getClientId: async () => "cid_test_runtime",
           },
+          storage: createMemoryHostRuntimeStorage(),
         });
 
         await store.boot();

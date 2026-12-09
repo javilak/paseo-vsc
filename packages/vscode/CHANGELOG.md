@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.3
+
+- Embed the Paseo 0.20.3 web app.
+- Load approved client plugins and their settings in the VS Code Webview.
+
 ## 0.20.2
 
 - Embed the Paseo 0.20.2 web app and retain workspace, editor, and file drop integration with VS Code.
