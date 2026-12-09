@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import { downloadAndUnzipVSCode } from "@vscode/test-electron";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -454,6 +454,43 @@ async function runRichTranscriptAndFileLinkSpec({
   }
 }
 
+async function runPluginSettingsSpec(appFrame, password, daemonHome) {
+  const { serverId } = parseWorkspaceRoute(appFrame.url());
+  const client = await connectSeedClient({ port: daemonPort, password });
+  try {
+    await client.patchDaemonConfig({ pluginsEnabled: true });
+    const fixture = path.join(daemonHome, "settings-example");
+    cpSync(path.resolve(packageRoot, "../../plugin-examples/settings"), fixture, {
+      recursive: true,
+    });
+    const entry = path.join(fixture, "index.client.tsx");
+    const source = readFileSync(entry, "utf8");
+    // Better Paseo's client entry compiles nested bundles with the scoped Function constructor.
+    const innerFunction = JSON.stringify("return 'Display'");
+    const outerFunction = JSON.stringify(`return new Function(${innerFunction})()`);
+    writeFileSync(
+      entry,
+      source.replace('title: "Display"', `title: new Function(${outerFunction})()`),
+    );
+    const installed = await client.installDirectoryPlugin(fixture);
+    const approval = appFrame.getByTestId("plugin-execution-approval-plugin");
+    await approval.filter({ hasText: "settings-example" }).waitFor({ timeout: 15_000 });
+    await appFrame.getByTestId("plugin-execution-approval-allow").click();
+    await appFrame.evaluate(
+      ({ host, plugin }) => {
+        const target = `/settings/hosts/${encodeURIComponent(host)}/plugins/${encodeURIComponent(plugin)}`;
+        history.pushState({}, "", target);
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      },
+      { host: serverId, plugin: installed.id },
+    );
+    await appFrame.getByText("Group agents by", { exact: true }).waitFor({ timeout: 15_000 });
+    log("Installed plugin settings rendered after approval");
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+}
+
 async function runWorkspaceOpenSpec() {
   log("playwright resolves to", import.meta.resolve("playwright"));
 
@@ -539,6 +576,11 @@ async function runWorkspaceOpenSpec() {
       workbench,
       workspaceDir,
     });
+    await workbench
+      .locator(".tabs-container .tab")
+      .filter({ hasText: /^Paseo$/ })
+      .click();
+    await runPluginSettingsSpec(appFrame, password, daemonHome);
     if (relevantCspViolations.length > 0) {
       throw new Error(
         `Relevant CSP violations were logged: ${JSON.stringify(relevantCspViolations)}`,

@@ -83,6 +83,10 @@ surfaces when VS Code already owns them:
 Chat file links open in the VS Code editor, including line navigation when a
 line is present.
 
+An installed plugin can add a Settings tab under **Paseo → Settings → Plugins**.
+When Paseo prompts for client execution approval, allow the plugin to load its settings.
+The approval applies to this Paseo client and daemon.
+
 ## Keyboard and Clipboard
 
 Basic editing shortcuts (select all / copy / cut / paste / undo / redo) in Paseo
