@@ -39,6 +39,7 @@ export interface BridgeRouterInput {
   context: vscode.ExtensionContext;
   resolvedEndpoint: ResolvedDaemonEndpoint;
   requestPassword?: () => Promise<void>;
+  setPanelTitle?: (title: string | null) => void;
   sendMessage: (message: HostToWebviewEnvelope) => PromiseLike<boolean>;
   fetch?: FetchLike;
   transport?: DaemonTransport;
@@ -87,6 +88,7 @@ export class BridgeRouter {
   private readonly context: vscode.ExtensionContext;
   private readonly resolvedEndpoint: ResolvedDaemonEndpoint;
   private readonly requestPassword: (() => Promise<void>) | undefined;
+  private readonly setPanelTitle: BridgeRouterInput["setPanelTitle"];
   private readonly sendMessage: (message: HostToWebviewEnvelope) => PromiseLike<boolean>;
   private readonly fetch: FetchLike | undefined;
   private readonly transport: DaemonTransport;
@@ -95,6 +97,7 @@ export class BridgeRouter {
     this.context = input.context;
     this.resolvedEndpoint = input.resolvedEndpoint;
     this.requestPassword = input.requestPassword;
+    this.setPanelTitle = input.setPanelTitle;
     this.sendMessage = input.sendMessage;
     this.fetch = input.fetch;
     this.transport =
@@ -108,6 +111,9 @@ export class BridgeRouter {
     switch (command) {
       case "vscode_set_daemon_password":
         await this.requestPassword?.();
+        return null;
+      case "vscode_set_workspace_title":
+        this.updatePanelTitle(args);
         return null;
       case "open_local_daemon_transport":
         return this.openTransport(args);
@@ -151,6 +157,13 @@ export class BridgeRouter {
 
   closeAll(): void {
     this.transport.closeAll();
+  }
+
+  private updatePanelTitle(args: unknown): void {
+    if (!isRecord(args) || (typeof args.title !== "string" && args.title !== null)) {
+      throw new Error("Workspace title must be a string or null.");
+    }
+    this.setPanelTitle?.(args.title?.trim() || null);
   }
 
   private emitTransportEvent(payload: TransportEventPayload): void {

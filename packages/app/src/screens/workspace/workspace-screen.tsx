@@ -134,6 +134,7 @@ import { useWorkspaceArchiveUndoRunning } from "@/workspace/archive-undo";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { createWorkspaceBrowser, getBrowserRecord } from "@/desktop/browser/store";
 import { getDesktopHost } from "@/desktop/host";
+import { getVscodeHost } from "@/desktop/vscode/host";
 import { buildProviderCommand } from "@/utils/provider-command-templates";
 import { generateDraftId } from "@/stores/draft-keys";
 import { resolveWorkspaceRouteId } from "@/utils/workspace-identity";
@@ -321,6 +322,23 @@ function useSyncWorkspaceActiveBrowser(input: {
       browserId: focusedBrowserId,
     });
   }, [focusedBrowserId, input.serverId, input.workspaceId]);
+}
+
+function useSyncVscodeWorkspaceTitle(
+  workspace: WorkspaceDescriptor | null,
+  isRouteFocused: boolean,
+) {
+  const workspaceName = workspace?.name ?? null;
+  useEffect(() => {
+    if (!isRouteFocused) return;
+    const invoke = getVscodeHost()?.invoke;
+    if (!invoke) return;
+    const setPanelTitle = (title: string | null) => {
+      void invoke("vscode_set_workspace_title", { title }).catch(() => undefined);
+    };
+    setPanelTitle(workspaceName);
+    return () => setPanelTitle(null);
+  }, [isRouteFocused, workspaceName]);
 }
 
 function WorkspaceDocumentTitleEffect({
@@ -1079,6 +1097,7 @@ function WorkspaceScreenContent({
     [workspaceId],
   );
   const workspaceDescriptor = useWorkspace(normalizedServerId, normalizedWorkspaceId);
+  useSyncVscodeWorkspaceTitle(workspaceDescriptor, isRouteFocused);
   useEffect(() => {
     if (!normalizedServerId || !normalizedWorkspaceId || workspaceDescriptor) return;
     void getHostRuntimeStore()

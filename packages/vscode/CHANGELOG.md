@@ -3,6 +3,7 @@
 ## 0.20.3
 
 - Embed the Paseo 0.20.3 web app.
+- Show the active Paseo workspace name in the VS Code editor tab.
 - Load approved client plugins and their settings in the VS Code Webview.
 
 ## 0.20.2

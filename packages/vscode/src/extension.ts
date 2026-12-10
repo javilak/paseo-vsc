@@ -17,6 +17,8 @@ interface PaseoExtensionApi {
   getLastWebviewHtmlForTest: () => string | null;
 }
 
+const DEFAULT_PANEL_TITLE = "Paseo";
+
 let lastWebviewHtml: string | null = null;
 let activePanelCount = 0;
 let disposables: vscode.Disposable[] = [];
@@ -67,6 +69,7 @@ async function buildRuntimeConfig(
 async function renderWebview(
   webview: vscode.Webview,
   context: vscode.ExtensionContext,
+  setPanelTitle?: (title: string | null) => void,
 ): Promise<vscode.Disposable> {
   webview.options = {
     enableScripts: true,
@@ -98,6 +101,7 @@ async function renderWebview(
     context,
     resolvedEndpoint,
     requestPassword: () => setDaemonPassword(context, resolvedEndpoint.endpoint),
+    setPanelTitle,
     sendMessage: sendToWebview,
   });
   const messageDisposable = webview.onDidReceiveMessage((message) => {
@@ -136,7 +140,7 @@ class PaseoWebviewViewProvider implements vscode.WebviewViewProvider {
 async function openPaseoPanel(context: vscode.ExtensionContext): Promise<void> {
   const panel = vscode.window.createWebviewPanel(
     "paseo.webviewPanel",
-    "Paseo",
+    DEFAULT_PANEL_TITLE,
     vscode.ViewColumn.One,
     {
       enableScripts: true,
@@ -148,7 +152,9 @@ async function openPaseoPanel(context: vscode.ExtensionContext): Promise<void> {
   panel.onDidDispose(() => {
     activePanelCount -= 1;
   });
-  const disposable = await renderWebview(panel.webview, context);
+  const disposable = await renderWebview(panel.webview, context, (title) => {
+    panel.title = title ?? DEFAULT_PANEL_TITLE;
+  });
   panel.onDidDispose(() => disposable.dispose());
 }
 

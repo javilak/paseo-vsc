@@ -454,6 +454,46 @@ async function runRichTranscriptAndFileLinkSpec({
   }
 }
 
+function editorTabTitle(workbench, name) {
+  return workbench.locator(".tabs-container .tab").getByText(name, { exact: true });
+}
+
+async function runWorkspaceTabTitleSpec({
+  appFrame,
+  daemonHome,
+  password,
+  workbench,
+  initialName,
+}) {
+  const initialRoute = new URL(appFrame.url()).pathname;
+  const { serverId } = parseWorkspaceRoute(appFrame.url());
+  const secondDirectory = path.join(daemonHome, "second-workspace");
+  mkdirSync(secondDirectory);
+  const client = await connectSeedClient({ port: daemonPort, password });
+  try {
+    const { workspace, error } = await client.openProject(secondDirectory);
+    if (!workspace) throw new Error(`Failed to open second workspace: ${error}`);
+    const navigate = (target) =>
+      appFrame.evaluate((pathname) => {
+        history.pushState({}, "", pathname);
+        window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      }, target);
+    await navigate(
+      `/h/${encodeURIComponent(serverId)}/workspace/${encodeURIComponent(workspace.id)}`,
+    );
+    await editorTabTitle(workbench, workspace.name).waitFor({ timeout: 15_000 });
+    const title = "Renamed workspace";
+    await client.setWorkspaceTitle(workspace.id, title);
+    await editorTabTitle(workbench, title).waitFor({ timeout: 15_000 });
+    await screenshot(workbench, "workspace-editor-tab-title", { required: true });
+    await navigate(initialRoute);
+    await editorTabTitle(workbench, initialName).waitFor({ timeout: 15_000 });
+    log("Editor tab title followed workspace switches and rename");
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+}
+
 async function runPluginSettingsSpec(appFrame, password, daemonHome) {
   const { serverId } = parseWorkspaceRoute(appFrame.url());
   const client = await connectSeedClient({ port: daemonPort, password });
@@ -567,6 +607,8 @@ async function runWorkspaceOpenSpec() {
 
     log("workspace-open passed", JSON.stringify(state));
 
+    const initialName = path.basename(workspaceDir);
+    await editorTabTitle(workbench, initialName).waitFor({ timeout: 15_000 });
     await runEditingShortcutsProbe(appFrame);
     await screenshot(workbench, "workspace-open-success", { required: true });
     await runRichTranscriptAndFileLinkSpec({
@@ -576,11 +618,10 @@ async function runWorkspaceOpenSpec() {
       workbench,
       workspaceDir,
     });
-    await workbench
-      .locator(".tabs-container .tab")
-      .filter({ hasText: /^Paseo$/ })
-      .click();
+    await editorTabTitle(workbench, initialName).click();
+    await runWorkspaceTabTitleSpec({ appFrame, daemonHome, password, workbench, initialName });
     await runPluginSettingsSpec(appFrame, password, daemonHome);
+    await editorTabTitle(workbench, "Paseo").waitFor({ timeout: 15_000 });
     if (relevantCspViolations.length > 0) {
       throw new Error(
         `Relevant CSP violations were logged: ${JSON.stringify(relevantCspViolations)}`,
