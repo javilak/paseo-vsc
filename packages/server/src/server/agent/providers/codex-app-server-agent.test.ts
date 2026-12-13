@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { buildVoiceModeToolPolicy } from "../../voice-config.js";
 import { EventEmitter } from "node:events";
 import { type Dirent, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -30,6 +31,7 @@ import {
   mapCodexPlanUpdateToTodo,
   mapCodexPlanToToolCall,
   normalizeCodexOutputSchema,
+  threadItemToTimeline,
   toAgentUsage,
 } from "./codex-app-server-agent.js";
 import { projectTimelineRows } from "../timeline-projection.js";
@@ -2375,7 +2377,7 @@ describe("Codex app-server provider", () => {
     }
   });
 
-  test("auto-approves paseo speak tool during active voice sessions without restricting enabled_tools", async () => {
+  test("preapproves the paseo speak tool in voice mode without restricting the server", async () => {
     const appServer = createFakeCodexAppServer();
     const session = await createProviderWithFakeAppServer(appServer).createSession(
       createConfig({
@@ -2383,8 +2385,8 @@ describe("Codex app-server provider", () => {
         mcpServers: {
           paseo: { type: "http", url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1" },
         },
+        toolPolicy: buildVoiceModeToolPolicy(undefined),
       }),
-      { voiceToolsEnabled: true },
     );
     try {
       await session.startTurn("say hello");
@@ -2407,7 +2409,7 @@ describe("Codex app-server provider", () => {
     }
   });
 
-  test("preapproves only granted tools on the injected Codex MCP server", async () => {
+  test("preapproves granted tools without narrowing the injected Codex MCP server", async () => {
     const session = createSession({
       modeId: undefined,
       providerOptions: { sandbox_mode: "read-only" },
@@ -2438,12 +2440,11 @@ describe("Codex app-server provider", () => {
         sandbox_mode: "read-only",
         "mcp_servers.hub": {
           url: "http://127.0.0.1/hub",
-          enabled_tools: ["finish_execution"],
-          default_tools_approval_mode: "prompt",
           tools: { finish_execution: { approval_mode: "approve" } },
         },
       },
     });
+    expect(turnStart.config?.["mcp_servers.hub"]).not.toHaveProperty("enabled_tools");
     expect(turnStart.config).not.toHaveProperty("mcp_servers");
     expect(
       (turnStart.config?.["mcp_servers.hub"] as { tools?: Record<string, unknown> } | undefined)
@@ -7820,6 +7821,115 @@ describe("Codex app-server provider", () => {
     ]);
   });
 
+  test("emits a Codex sleep item as a running tool call and settles it on completion", async () => {
+    const session = createSession();
+    const events: AgentStreamEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    const item = { type: "sleep", id: "sleep-live", durationMs: 300_000 };
+
+    await asInternals(session).handleNotification("item/started", {
+      threadId: "test-thread",
+      item,
+    });
+    await asInternals(session).handleNotification("item/completed", {
+      threadId: "test-thread",
+      item,
+    });
+
+    const sleepCall = (status: "running" | "completed") => ({
+      type: "timeline",
+      provider: "codex",
+      turnId: "test-turn",
+      item: {
+        type: "tool_call",
+        callId: "sleep-live",
+        name: "sleep",
+        status,
+        error: null,
+        detail: {
+          type: "plain_text",
+          label: "5m",
+          text: status === "running" ? "Sleeping for 5m" : "Slept for 5m",
+        },
+      },
+    });
+    expect(events).toEqual([sleepCall("running"), sleepCall("completed")]);
+  });
+
+  test("replays Codex sleep items from history, leaving an unfinished sleep running", async () => {
+    const session = createSession();
+    session.client = {
+      request: vi.fn(async (method: string) =>
+        method === "thread/read"
+          ? {
+              thread: {
+                turns: [
+                  {
+                    id: "turn-done",
+                    completedAt: 1_780_000_000,
+                    items: [{ type: "sleep", id: "sleep-done", durationMs: 90_000 }],
+                  },
+                  {
+                    id: "turn-active",
+                    completedAt: null,
+                    items: [
+                      { type: "sleep", id: "sleep-woke", durationMs: 60_000 },
+                      { type: "agentMessage", id: "after-sleep", text: "Back." },
+                      { type: "sleep", id: "sleep-active", durationMs: 3_600_000 },
+                    ],
+                  },
+                ],
+              },
+            }
+          : {},
+      ),
+    };
+
+    const history: AgentStreamEvent[] = [];
+    for await (const event of session.streamHistory()) {
+      history.push(event);
+    }
+
+    expect(
+      history.flatMap((event) =>
+        event.type === "timeline" && event.item.type === "tool_call"
+          ? [[event.item.callId, event.item.status, event.item.detail]]
+          : [],
+      ),
+    ).toEqual([
+      [
+        "sleep-done",
+        "completed",
+        { type: "plain_text", label: "1m 30s", text: "Slept for 1m 30s" },
+      ],
+      ["sleep-woke", "completed", { type: "plain_text", label: "1m", text: "Slept for 1m" }],
+      ["sleep-active", "running", { type: "plain_text", label: "1h", text: "Sleeping for 1h" }],
+    ]);
+  });
+
+  test.each([
+    [{ durationMs: 30_000 }, { label: "30s", text: "Slept for 30s" }],
+    [{ durationMs: 900 }, { label: "<1s", text: "Slept for <1s" }],
+    [{ durationMs: 3_599_000 }, { label: "59m 59s", text: "Slept for 59m 59s" }],
+    [{ durationMs: 9_000_000 }, { label: "2h 30m", text: "Slept for 2h 30m" }],
+    [{ durationMs: 7_200_000 }, { label: "2h", text: "Slept for 2h" }],
+    [{ durationMs: 0 }, { text: "Slept" }],
+    [{}, { text: "Slept" }],
+  ])("describes a Codex sleep item %j as %j", async (fields, expected) => {
+    const timelineItem = await threadItemToTimeline({ type: "sleep", id: "sleep-1", ...fields });
+
+    expect(timelineItem).toMatchObject({
+      type: "tool_call",
+      callId: "sleep-1",
+      name: "sleep",
+      status: "completed",
+    });
+    expect(timelineItem?.type === "tool_call" && timelineItem.detail).toEqual({
+      type: "plain_text",
+      ...expected,
+    });
+  });
+
   test("completes a pending Codex compaction when its turn ends", async () => {
     const { appServer, session, events, terminalEvent } = await startCompactionTurnTest();
 
@@ -8788,6 +8898,7 @@ describe("Codex app-server provider", () => {
         turnId: "test-turn",
         item: {
           type: "assistant_message",
+          messageId: "tool-image:image-view-1:0",
           text: "\n\n![Image](file:///tmp/paseo%20image.png)\n\n",
         },
       },
@@ -8820,12 +8931,66 @@ describe("Codex app-server provider", () => {
           turnId: "test-turn",
           item: {
             type: "assistant_message",
+            messageId: `tool-image:image-generation-${_fieldName}:0`,
             text: `\n\n![Image](${expectedPath})\n\n`,
           },
         },
       ]);
     },
   );
+
+  // Executing many distinct regexes first makes V8 switch them to the native path that
+  // overflows its stack on multi-megabyte input, which is how #12716 failed in the daemon.
+  function warmUpDistinctRegexps(): void {
+    for (let i = 0; i < 16_000; i += 1) {
+      const pattern = new RegExp(`^${i}[A-Za-z0-9+/]+={0,2}$`);
+      pattern.test("abc");
+      pattern.test("abc");
+    }
+  }
+
+  test("replays a saved imageGeneration with a large raw base64 result", async () => {
+    warmUpDistinctRegexps();
+    const session = createSession();
+    const item = {
+      type: "imageGeneration",
+      id: "saved-image",
+      status: "completed",
+      savedPath: "/tmp/generated.png",
+      result: "A".repeat(4_200_200),
+    };
+    session.client = {
+      request: vi.fn(async () => ({ thread: { turns: [{ items: [item] }] } })),
+    };
+
+    await expect(Array.fromAsync(session.streamHistory())).resolves.toMatchObject([
+      {
+        type: "timeline",
+        item: {
+          type: "assistant_message",
+          text: "\n\n![Image](file:///tmp/generated.png)\n\n",
+        },
+      },
+    ]);
+  });
+
+  test("materializes a large raw base64 imageGeneration without a saved path", async () => {
+    warmUpDistinctRegexps();
+    const bytes = Buffer.alloc(3 * 1024 * 1024 + 1, 0xfb);
+    const item = await threadItemToTimeline({
+      type: "imageGeneration",
+      id: "inline-image",
+      status: "completed",
+      result: bytes.toString("base64"),
+    });
+    if (item?.type !== "assistant_message") throw new Error("Expected a rendered image");
+    const source = markdownImageSource(item.text);
+    try {
+      expect(readFileSync(source).equals(bytes)).toBe(true);
+    } finally {
+      rmSync(source, { force: true });
+    }
+  });
 
   test("materializes imageGeneration base64 results before rendering markdown", async () => {
     const session = createSession();

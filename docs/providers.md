@@ -95,9 +95,22 @@ or without a control.
 - **Provider-initiated changes.** A setting the provider changes on its own is an
   `options_changed` event. The daemon stores and forwards it and does not push the old value back.
 
-Exact MCP preapproval is a separate daemon-owned contract. A new provider must fail
-closed for Hub unattended execution until it can approve one exact injected MCP
-server and tool identity without approving native tools.
+## Tool policy
+
+`AgentSessionConfig.toolPolicy` is answered by `AgentManager` when a permission request or question
+arrives (`agent/tool-policy.ts`). A new provider needs nothing for it except to set `mcp` on the
+permission requests for MCP tools. Never refuse an agent because its provider cannot take the policy.
+
+Telling the provider about approvals natively is an optional hint, needed where a provider blocks a
+tool without asking (Claude Code's `plan`, `dontAsk` and `auto` modes, Codex with
+`approval_policy: never`). A hint only adds approvals. Narrowing what the provider offers belongs to
+`providerOptions`.
+
+- A request the policy answers is never published, so clients see no prompt for it.
+- A refusal always carries a message. OpenCode v2 ends the turn on a refusal without one.
+- OpenCode also ends the turn when a question is rejected, so its adapters deny the `question` tool
+  up front when `unmatched` is `deny`.
+- `unmatched: "deny"` is copied onto subagents when they are created and stored with them.
 
 ## Core adapter patterns
 
@@ -272,7 +285,12 @@ remains the time the response or announcement was generated. Refresh keeps settl
 until the next result, so unchanged discovery sends freshness without another model body.
 
 The app's snapshot cache owns compact expansion and stores one body per server/hash, with separate
-directory/hash/freshness records under the same byte budget. Missing bodies share a React Query
+directory/hash/freshness records under the same byte budget. A directory record is a pointer to a
+body. Every snapshot request names the hashes of the bodies the app holds (`knownHashes`), whichever
+directory they came from, and the daemon answers with the hash alone when the directory's current
+catalogue is one of them. Do not tell a client which providers vary by directory: two directories
+agree when their hashes agree, and a directory-scoped provider that returns the same list hashes the
+same. Missing bodies share a React Query
 request; directory queries cancel superseded pulls before accepting pushes. Default SDK clients
 keep expanded entries and full updates. Only callers that own materialization opt into wire snapshots.
 Keep the full encoding for older clients; compact-snapshot support alone does not imply reference support.

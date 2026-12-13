@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.3
+
+- Embed the Paseo 0.21.3 web app and adapt the workspace layout for narrow VS Code panels.
+
 ## 0.20.3
 
 - Embed the Paseo 0.20.3 web app.

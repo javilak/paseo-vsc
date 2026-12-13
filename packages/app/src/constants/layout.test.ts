@@ -1,17 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { resolveIsCompactFormFactor } from "./layout";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isCompactViewportWidth } from "../shell-layout/viewport-model";
 
-describe("resolveIsCompactFormFactor", () => {
-  it("uses compact breakpoints outside VS Code", () => {
-    expect(resolveIsCompactFormFactor({ breakpoint: "xs", isVscode: false })).toBe(true);
-    expect(resolveIsCompactFormFactor({ breakpoint: "sm", isVscode: false })).toBe(true);
-    expect(resolveIsCompactFormFactor({ breakpoint: "md", isVscode: false })).toBe(false);
-    expect(resolveIsCompactFormFactor({ breakpoint: undefined, isVscode: false })).toBe(false);
+describe("isCompactViewportWidth", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("uses the viewport threshold outside VS Code", () => {
+    expect(isCompactViewportWidth(599)).toBe(true);
+    expect(isCompactViewportWidth(600)).toBe(false);
   });
 
   it("always uses wide layout inside VS Code", () => {
-    expect(resolveIsCompactFormFactor({ breakpoint: "xs", isVscode: true })).toBe(false);
-    expect(resolveIsCompactFormFactor({ breakpoint: "sm", isVscode: true })).toBe(false);
-    expect(resolveIsCompactFormFactor({ breakpoint: "md", isVscode: true })).toBe(false);
+    vi.stubGlobal("window", { paseoVscode: {} });
+    expect(isCompactViewportWidth(320)).toBe(false);
+    expect(isCompactViewportWidth(600)).toBe(false);
   });
 });
