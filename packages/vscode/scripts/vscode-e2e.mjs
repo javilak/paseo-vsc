@@ -305,6 +305,57 @@ async function runFileUriDropProbe(appFrame, linkedFile) {
   }
 }
 
+async function runAddToChatProbe(workbench, appFrame, linkedFile) {
+  const keyboard = workbench.keyboard;
+  const addToChat = async () => {
+    await keyboard.press("Shift+F10");
+    const item = workbench.locator(".monaco-menu").getByText("添加到 Paseo 聊天", { exact: true });
+    await item.waitFor({ timeout: 10000 });
+    await waitForProbe(
+      "focus Add to Paseo Chat",
+      async () => {
+        const focused = await workbench
+          .locator(".monaco-menu .focused .action-label")
+          .allTextContents();
+        const ready = focused.includes("添加到 Paseo 聊天");
+        if (!ready) await keyboard.press("ArrowDown");
+        return { ready, focused };
+      },
+      5000,
+    );
+    await keyboard.press("Enter");
+    await item.waitFor({ state: "hidden", timeout: 5000 });
+  };
+  await keyboard.press("Home");
+  await keyboard.type("// unsaved ");
+  await keyboard.press("Home");
+  await keyboard.press("ArrowUp");
+  await keyboard.press("Shift+ArrowDown");
+  await keyboard.press("Shift+ArrowDown");
+  await addToChat();
+  const expected = [
+    `${linkedFileRelativePath}:2-3`,
+    "```",
+    "export const second = 2;",
+    "// unsaved export const selectedByNativeLink = 3;",
+    "```",
+  ].join("\n");
+  await waitForMessageInputState(appFrame, 10000, (s) => s.value === expected, "unsaved selection");
+  if (readFileSync(linkedFile, "utf8").includes("unsaved"))
+    throw new Error("Editor buffer was saved");
+  await editorTabTitle(workbench, path.basename(linkedFile)).click();
+  await keyboard.press("ArrowRight");
+  await addToChat();
+  await waitForMessageInputState(
+    appFrame,
+    10000,
+    (s) => s.value === `${expected}\n${linkedFileRelativePath}`,
+    "path appended to draft",
+  );
+  await screenshot(workbench, "add-to-chat-preview", { required: true });
+  log("add-to-chat passed");
+}
+
 async function assertDiagramLabels(svg, labels) {
   await svg.waitFor({ state: "visible", timeout: 30_000 });
   await waitForProbe(
@@ -449,6 +500,7 @@ async function runRichTranscriptAndFileLinkSpec({
     );
     await screenshot(workbench, "native-file-link-success", { required: true });
     log("rich-transcript-file-link passed", JSON.stringify(editor));
+    await runAddToChatProbe(workbench, appFrame, linkedFile);
   } finally {
     await client.close().catch(() => undefined);
   }

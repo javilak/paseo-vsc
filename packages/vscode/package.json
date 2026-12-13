@@ -69,7 +69,27 @@
         }
       ]
     },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "paseo.addToChat",
+          "when": "editorTextFocus",
+          "group": "navigation@10"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "paseo.addToChat",
+          "when": "!explorerResourceIsFolder",
+          "group": "navigation@10"
+        }
+      ]
+    },
     "commands": [
+      {
+        "command": "paseo.addToChat",
+        "title": "添加到 Paseo 聊天"
+      },
       {
         "command": "paseo.open",
         "title": "Paseo: Open"
@@ -95,6 +115,7 @@
     }
   },
   "activationEvents": [
+    "onCommand:paseo.addToChat",
     "onCommand:paseo.clearPassword",
     "onCommand:paseo.open",
     "onCommand:paseo.setPassword",

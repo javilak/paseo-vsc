@@ -232,10 +232,16 @@ function addEventHandler(event: string, handler: EventHandler): Unsubscribe {
     eventHandlers.set(event, handlers);
   }
   handlers.add(handler);
+  if (event === "vscode-add-to-chat") {
+    sendToVsCode({ kind: "paseo-composer-ready", ready: true });
+  }
   return () => {
     handlers.delete(handler);
     if (handlers.size === 0) {
       eventHandlers.delete(event);
+      if (event === "vscode-add-to-chat") {
+        sendToVsCode({ kind: "paseo-composer-ready", ready: false });
+      }
     }
   };
 }
