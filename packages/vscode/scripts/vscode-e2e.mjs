@@ -46,6 +46,8 @@ const streamedTranscript = [
   "",
   streamingHoldSuffix,
   "",
+  `[Open source file](${linkedFileRelativePath})`,
+  "",
   `[${linkedFileTarget}](${linkedFileRelativePath}#L${linkedFileLine})`,
 ].join("\n");
 
@@ -390,7 +392,8 @@ async function assertNativeEditorLocation(workbench, fileName, line) {
     () =>
       workbench.evaluate(
         ({ expectedFileName, expectedLine }) => {
-          const activeTab = document.querySelector(".tabs-container .tab.active");
+          const activeTabs = document.querySelectorAll(".tabs-container .tab.active");
+          const activeTab = activeTabs[0];
           const tabText = `${activeTab?.getAttribute("aria-label") ?? ""} ${activeTab?.textContent ?? ""}`;
           const statusItems = Array.from(document.querySelectorAll(".statusbar-item")).map((item) =>
             `${item.getAttribute("aria-label") ?? ""} ${item.textContent ?? ""}`.trim(),
@@ -402,6 +405,7 @@ async function assertNativeEditorLocation(workbench, fileName, line) {
           return {
             activeLineNumbers,
             ready:
+              activeTabs.length === 1 &&
               tabText.includes(expectedFileName) &&
               (activeLineNumbers.includes(String(expectedLine)) ||
                 statusItems.some((item) => linePattern.test(item))),
@@ -492,6 +496,9 @@ async function runRichTranscriptAndFileLinkSpec({
     await appFrame.getByTestId("mermaid-fullscreen-close").click();
     await fullscreenViewport.waitFor({ state: "detached", timeout: 10_000 });
 
+    await appFrame.getByText("Open source file", { exact: true }).last().click();
+    await assertNativeEditorLocation(workbench, path.basename(linkedFile), 1);
+    await editorTabTitle(workbench, path.basename(workspaceDir)).click();
     await fileLink.click();
     const editor = await assertNativeEditorLocation(
       workbench,

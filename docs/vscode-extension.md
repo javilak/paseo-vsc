@@ -80,8 +80,9 @@ surfaces when VS Code already owns them:
 - Browser pane
 - Voice and dictation
 
-Chat file links open in the VS Code editor, including line navigation when a
-line is present.
+Chat and workspace Markdown file links open in the current VS Code editor group.
+Links with a line number or range jump to that location. Select the Paseo tab
+to return to the conversation.
 
 An installed plugin can add a Settings tab under **Paseo → Settings → Plugins**.
 When Paseo prompts for client execution approval, allow the plugin to load its settings.

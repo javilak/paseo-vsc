@@ -1847,7 +1847,7 @@ function WorkspaceScreenContent({
   }: {
     request: WorkspaceFileOpenRequest;
     paneId?: string | null;
-    parentTabId: string;
+    parentTabId: string | null;
     focusPaneBeforeOpen?: boolean;
   }) {
     if (focusPaneBeforeOpen && paneId && persistenceKey) {
@@ -3563,7 +3563,10 @@ function WorkspaceScreenContent({
     workspaceRoot: workspaceDirectory,
   });
   const openMarkdownFile = useStableEvent((location: WorkspaceFileLocation) => {
-    handleOpenPreferredAssistantFile({ location, parentTabId: activeTabId });
+    handleOpenWorkspaceFileFromPane({
+      request: { location, disposition: "preferred" },
+      parentTabId: activeTabId,
+    });
   });
   const openMarkdownDirectory = useStableEvent((directoryPath: string) => {
     void revealDirectory(directoryPath);
