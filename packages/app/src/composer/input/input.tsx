@@ -714,6 +714,7 @@ interface ComposerTextSurfaceProps {
   textReplacementKey: string;
   textInputRef: React.Ref<ComposerTextInputHandle>;
   textInputStyle: EditingTextInputProps["style"];
+  intrinsicHeight?: EditingTextInputProps["androidIntrinsicHeight"];
   readOnlyTextStyle: React.ComponentProps<typeof Text>["style"];
   placeholder: string;
   accessibilityLabel: string;
@@ -817,6 +818,12 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
         onFocus={props.onFocus}
         onBlur={props.onBlur}
         style={textInputStyle}
+        {...(Platform.OS === "android" &&
+          !props.fullscreen &&
+          props.intrinsicHeight && {
+            androidIntrinsicHeight: props.intrinsicHeight,
+            textAlignVertical: "top",
+          })}
         multiline
         submitBehavior={props.submitBehavior}
         scrollEnabled={props.scrollEnabled}
@@ -1502,6 +1509,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       presentationKey: isFullscreen,
     });
     const { style: composerHeightStyle, scrollEnabled: isComposerScrollEnabled } = composerHeight;
+    const intrinsicHeight = composerHeight.mode === "intrinsic" ? composerHeight.style : undefined;
     const measuredComposerHeight = composerHeight.mode === "measured" ? composerHeight : undefined;
     const updateComposerHeightForText = measuredComposerHeight?.onTextChange;
     const resetComposerHeight = measuredComposerHeight?.reset;
@@ -2246,6 +2254,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             textReplacementKey={textReplacement.key}
             textInputRef={assignTextInput}
             textInputStyle={textInputStyle}
+            intrinsicHeight={intrinsicHeight}
             readOnlyTextStyle={readOnlyTextStyle}
             placeholder={placeholder ?? t("composer.placeholders.fallback")}
             accessibilityLabel={t(mode.accessibilityLabelKey)}
@@ -2281,6 +2290,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         textReplacement,
         assignTextInput,
         textInputStyle,
+        intrinsicHeight,
         readOnlyTextStyle,
         placeholder,
         t,

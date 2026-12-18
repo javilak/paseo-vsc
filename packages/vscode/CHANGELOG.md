@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.6
+
+- Embed the Paseo 0.21.6 web app.
+- Add selected code, including unsaved edits and line numbers, or a file path to the chat draft from the editor or Explorer context menu.
+- Open chat and workspace Markdown file links in the active VS Code editor group.
+
 ## 0.21.3
 
 - Embed the Paseo 0.21.3 web app and adapt the workspace layout for narrow VS Code panels.
