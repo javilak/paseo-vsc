@@ -285,8 +285,9 @@ async function openTextEditorTarget(target: EditorOpenTargetInput): Promise<void
     return;
   }
   const uri = vscode.Uri.file(target.filePath);
+  const options = { viewColumn: vscode.ViewColumn.Active };
   if (target.line === undefined) {
-    await vscode.commands.executeCommand("vscode.open", uri);
+    await vscode.commands.executeCommand("vscode.open", uri, options);
     return;
   }
 
@@ -296,10 +297,10 @@ async function openTextEditorTarget(target: EditorOpenTargetInput): Promise<void
   try {
     doc = await vscode.workspace.openTextDocument(uri);
   } catch {
-    await vscode.commands.executeCommand("vscode.open", uri);
+    await vscode.commands.executeCommand("vscode.open", uri, options);
     return;
   }
-  const editor = await vscode.window.showTextDocument(doc);
+  const editor = await vscode.window.showTextDocument(doc, options);
 
   const startLine = clampLineIndex(target.line, doc.lineCount);
   const endLine =

@@ -164,6 +164,7 @@ import { useAppSettings } from "@/hooks/use-settings";
 import { RenderProfile } from "@/utils/render-profiler";
 import { AfterPaintPublication } from "@/composer/after-paint-publication";
 import { isWeb, isNative } from "@/constants/platform";
+import { getVscodeHost } from "@/desktop/vscode/host";
 import type { ForgeSearchItem } from "@getpaseo/protocol/messages";
 import type { AgentMetric } from "@getpaseo/protocol/agent-types";
 import type {
@@ -2490,6 +2491,22 @@ function ComposerContentImpl({
 
   const isSubmitLoadingVisible =
     isProcessing || isSubmitLoading || isUploadingFile || pendingNativeImagePastes > 0;
+  useEffect(() => {
+    if (!inputRevealed || isComposerLocked || isSubmitLoadingVisible) return;
+    const on = getVscodeHost()?.events?.on;
+    if (!on) return;
+    const unsubscribe = on("vscode-add-to-chat", (text) => {
+      const input = messageInputRef.current;
+      if (!input || !isInputRevealed() || typeof text !== "string") return;
+      const draft = input.getInputSnapshot().text;
+      const next = draft && !draft.endsWith("\n") ? `${draft}\n${text}` : draft + text;
+      input.replaceText(next, { start: next.length, end: next.length });
+      focusInput();
+    });
+    return () => {
+      void Promise.resolve(unsubscribe).then((dispose) => dispose());
+    };
+  }, [inputRevealed, isComposerLocked, isSubmitLoadingVisible, isInputRevealed, focusInput]);
   const isSubmitDisabled =
     isSubmitBlocked ||
     isSubmitLoadingVisible ||

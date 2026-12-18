@@ -6,6 +6,7 @@ import {
   promptForDaemonPassword,
 } from "./auth/secret-store";
 import { BridgeRouter } from "./bridge/bridge-router";
+import { ChatTarget, readChatContext } from "./chat-context";
 import { readDaemonListen } from "./daemon/config-reader";
 import { discoverDaemonEndpoint, type ResolvedDaemonEndpoint } from "./daemon/discovery";
 import { createEventEnvelope, dispatchWebviewMessage } from "./webview/messaging";
@@ -20,7 +21,7 @@ interface PaseoExtensionApi {
 const DEFAULT_PANEL_TITLE = "Paseo";
 
 let lastWebviewHtml: string | null = null;
-let activePanelCount = 0;
+const panels = new Map<vscode.WebviewPanel, ChatTarget>();
 let disposables: vscode.Disposable[] = [];
 const daemonPasswordChanged = new vscode.EventEmitter<string>();
 
@@ -129,15 +130,22 @@ async function renderWebview(
 }
 
 class PaseoWebviewViewProvider implements vscode.WebviewViewProvider {
+  target?: ChatTarget;
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   async resolveWebviewView(webviewView: vscode.WebviewView): Promise<void> {
+    const target = new ChatTarget(webviewView);
+    this.target = target;
+    webviewView.onDidDispose(() => {
+      target.dispose();
+      if (this.target === target) this.target = undefined;
+    });
     const disposable = await renderWebview(webviewView.webview, this.context);
     webviewView.onDidDispose(() => disposable.dispose());
   }
 }
 
-async function openPaseoPanel(context: vscode.ExtensionContext): Promise<void> {
+async function openPaseoPanel(context: vscode.ExtensionContext): Promise<ChatTarget> {
   const panel = vscode.window.createWebviewPanel(
     "paseo.webviewPanel",
     DEFAULT_PANEL_TITLE,
@@ -148,14 +156,45 @@ async function openPaseoPanel(context: vscode.ExtensionContext): Promise<void> {
       localResourceRoots: getLocalResourceRoots(context),
     },
   );
-  activePanelCount += 1;
+  const target = new ChatTarget(panel);
+  panels.set(panel, target);
+  panel.onDidChangeViewState(() => {
+    if (panel.active) {
+      panels.delete(panel);
+      panels.set(panel, target);
+    }
+  });
   panel.onDidDispose(() => {
-    activePanelCount -= 1;
+    panels.delete(panel);
+    target.dispose();
   });
   const disposable = await renderWebview(panel.webview, context, (title) => {
     panel.title = title ?? DEFAULT_PANEL_TITLE;
   });
   panel.onDidDispose(() => disposable.dispose());
+  return target;
+}
+
+async function addToChat(
+  context: vscode.ExtensionContext,
+  provider: PaseoWebviewViewProvider,
+  resource?: vscode.Uri,
+) {
+  // Snapshot before revealing Paseo changes the active editor.
+  const text = readChatContext(resource);
+  if (!text) {
+    void vscode.window.showInformationMessage("请先打开文件或选择代码。");
+    return;
+  }
+  const recent = Array.from(panels.values());
+  const sidebar = provider.target;
+  const target =
+    recent.findLast((panel) => panel.view.visible) ??
+    recent.at(-1) ??
+    (sidebar?.view.visible ? sidebar : await openPaseoPanel(context));
+  if ("reveal" in target.view) target.view.reveal(target.view.viewColumn);
+  else target.view.show(false);
+  target.add(text);
 }
 
 async function setDaemonPassword(
@@ -181,14 +220,19 @@ export function activate(context: vscode.ExtensionContext): PaseoExtensionApi {
     vscode.window.registerWebviewViewProvider("paseo.webview", provider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.commands.registerCommand("paseo.open", () => openPaseoPanel(context)),
+    vscode.commands.registerCommand("paseo.open", async () => {
+      await openPaseoPanel(context);
+    }),
+    vscode.commands.registerCommand("paseo.addToChat", (resource?: vscode.Uri) =>
+      addToChat(context, provider, resource),
+    ),
     vscode.commands.registerCommand("paseo.setPassword", () => setDaemonPassword(context)),
     vscode.commands.registerCommand("paseo.clearPassword", () => clearDaemonPassword(context)),
   ];
   context.subscriptions.push(...disposables);
 
   return {
-    getActivePanelCountForTest: () => activePanelCount,
+    getActivePanelCountForTest: () => panels.size,
     getLastWebviewHtmlForTest: () => lastWebviewHtml,
   };
 }
@@ -199,5 +243,6 @@ export function deactivate(): void {
   }
   disposables = [];
   lastWebviewHtml = null;
-  activePanelCount = 0;
+  for (const target of panels.values()) target.dispose();
+  panels.clear();
 }

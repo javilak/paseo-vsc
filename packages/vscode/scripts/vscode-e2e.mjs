@@ -46,6 +46,8 @@ const streamedTranscript = [
   "",
   streamingHoldSuffix,
   "",
+  `[Open source file](${linkedFileRelativePath})`,
+  "",
   `[${linkedFileTarget}](${linkedFileRelativePath}#L${linkedFileLine})`,
 ].join("\n");
 
@@ -305,6 +307,57 @@ async function runFileUriDropProbe(appFrame, linkedFile) {
   }
 }
 
+async function runAddToChatProbe(workbench, appFrame, linkedFile) {
+  const keyboard = workbench.keyboard;
+  const addToChat = async () => {
+    await keyboard.press("Shift+F10");
+    const item = workbench.locator(".monaco-menu").getByText("添加到 Paseo 聊天", { exact: true });
+    await item.waitFor({ timeout: 10000 });
+    await waitForProbe(
+      "focus Add to Paseo Chat",
+      async () => {
+        const focused = await workbench
+          .locator(".monaco-menu .focused .action-label")
+          .allTextContents();
+        const ready = focused.includes("添加到 Paseo 聊天");
+        if (!ready) await keyboard.press("ArrowDown");
+        return { ready, focused };
+      },
+      5000,
+    );
+    await keyboard.press("Enter");
+    await item.waitFor({ state: "hidden", timeout: 5000 });
+  };
+  await keyboard.press("Home");
+  await keyboard.type("// unsaved ");
+  await keyboard.press("Home");
+  await keyboard.press("ArrowUp");
+  await keyboard.press("Shift+ArrowDown");
+  await keyboard.press("Shift+ArrowDown");
+  await addToChat();
+  const expected = [
+    `${linkedFileRelativePath}:2-3`,
+    "```",
+    "export const second = 2;",
+    "// unsaved export const selectedByNativeLink = 3;",
+    "```",
+  ].join("\n");
+  await waitForMessageInputState(appFrame, 10000, (s) => s.value === expected, "unsaved selection");
+  if (readFileSync(linkedFile, "utf8").includes("unsaved"))
+    throw new Error("Editor buffer was saved");
+  await editorTabTitle(workbench, path.basename(linkedFile)).click();
+  await keyboard.press("ArrowRight");
+  await addToChat();
+  await waitForMessageInputState(
+    appFrame,
+    10000,
+    (s) => s.value === `${expected}\n${linkedFileRelativePath}`,
+    "path appended to draft",
+  );
+  await screenshot(workbench, "add-to-chat-preview", { required: true });
+  log("add-to-chat passed");
+}
+
 async function assertDiagramLabels(svg, labels) {
   await svg.waitFor({ state: "visible", timeout: 30_000 });
   await waitForProbe(
@@ -339,7 +392,8 @@ async function assertNativeEditorLocation(workbench, fileName, line) {
     () =>
       workbench.evaluate(
         ({ expectedFileName, expectedLine }) => {
-          const activeTab = document.querySelector(".tabs-container .tab.active");
+          const activeTabs = document.querySelectorAll(".tabs-container .tab.active");
+          const activeTab = activeTabs[0];
           const tabText = `${activeTab?.getAttribute("aria-label") ?? ""} ${activeTab?.textContent ?? ""}`;
           const statusItems = Array.from(document.querySelectorAll(".statusbar-item")).map((item) =>
             `${item.getAttribute("aria-label") ?? ""} ${item.textContent ?? ""}`.trim(),
@@ -351,6 +405,7 @@ async function assertNativeEditorLocation(workbench, fileName, line) {
           return {
             activeLineNumbers,
             ready:
+              activeTabs.length === 1 &&
               tabText.includes(expectedFileName) &&
               (activeLineNumbers.includes(String(expectedLine)) ||
                 statusItems.some((item) => linePattern.test(item))),
@@ -441,6 +496,9 @@ async function runRichTranscriptAndFileLinkSpec({
     await appFrame.getByTestId("mermaid-fullscreen-close").click();
     await fullscreenViewport.waitFor({ state: "detached", timeout: 10_000 });
 
+    await appFrame.getByText("Open source file", { exact: true }).last().click();
+    await assertNativeEditorLocation(workbench, path.basename(linkedFile), 1);
+    await editorTabTitle(workbench, path.basename(workspaceDir)).click();
     await fileLink.click();
     const editor = await assertNativeEditorLocation(
       workbench,
@@ -449,6 +507,7 @@ async function runRichTranscriptAndFileLinkSpec({
     );
     await screenshot(workbench, "native-file-link-success", { required: true });
     log("rich-transcript-file-link passed", JSON.stringify(editor));
+    await runAddToChatProbe(workbench, appFrame, linkedFile);
   } finally {
     await client.close().catch(() => undefined);
   }
