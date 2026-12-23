@@ -55,6 +55,31 @@ const defaultDaemonConnectionDependencies: DaemonConnectionDependencies<DaemonCl
   createClient: (config) => new DaemonClient(config),
 };
 
+function buildRelayClientConfig(input: {
+  connection: Extract<HostConnection, { type: "relay" }>;
+  serverId: string | undefined;
+  base: Omit<DaemonClientConfig, "url">;
+}): DaemonClientConfig {
+  if (!input.serverId) {
+    throw new Error("serverId is required to probe a relay connection");
+  }
+  const { connection, serverId, base } = input;
+  return {
+    ...base,
+    url: buildRelayWebSocketUrl({
+      endpoint: connection.relayEndpoint,
+      useTls: connection.useTls ?? shouldUseTlsForDefaultHostedRelay(connection.relayEndpoint),
+      serverId,
+      ...(connection.routeId ? { routeId: connection.routeId } : {}),
+    }),
+    e2ee: {
+      enabled: true,
+      daemonPublicKeyB64: connection.daemonPublicKeyB64,
+      ...(connection.minimumSecurityMode ? { minimumMode: connection.minimumSecurityMode } : {}),
+    },
+  };
+}
+
 function buildRemoteSshClientConfig(input: {
   connection: Extract<HostConnection, { type: "remoteSsh" }>;
   base: Omit<DaemonClientConfig, "url">;
@@ -153,15 +178,11 @@ export function getConnectionAuthFailureReason(error: unknown): DaemonAuthFailur
 
 export function resolveConnectionCredentials(
   connection: HostConnection,
-  options:
-    | { password?: string; localCredential?: DaemonClientConfig["localCredential"] }
-    | undefined,
-): Pick<DaemonClientConfig, "password" | "localCredential"> {
-  const password = connection.type === "directTcpBridge" ? undefined : options?.password;
-  return {
-    ...(password ? { password } : {}),
-    ...(options?.localCredential ? { localCredential: options.localCredential } : {}),
-  };
+  options: { password?: string },
+): Pick<DaemonClientConfig, "password"> {
+  return connection.type === "directTcpBridge" || !options.password
+    ? {}
+    : { password: options.password };
 }
 
 export async function buildClientConfig(
@@ -172,7 +193,6 @@ export async function buildClientConfig(
     trace?: DaemonClientConfig["trace"];
     createPluginClientBundleStore?: DaemonClientConfig["createPluginClientBundleStore"];
     password?: string;
-    localCredential?: DaemonClientConfig["localCredential"];
   } = {},
   deps: Pick<
     DaemonConnectionDependencies<DaemonProbeClient>,
@@ -242,23 +262,7 @@ export async function buildClientConfig(
     };
   }
 
-  if (!serverId) {
-    throw new Error("serverId is required to probe a relay connection");
-  }
-
-  return {
-    ...base,
-    url: buildRelayWebSocketUrl({
-      endpoint: connection.relayEndpoint,
-      useTls: connection.useTls ?? shouldUseTlsForDefaultHostedRelay(connection.relayEndpoint),
-      serverId,
-    }),
-    e2ee: {
-      enabled: true,
-      daemonPublicKeyB64: connection.daemonPublicKeyB64,
-      ...(connection.minimumSecurityMode ? { minimumMode: connection.minimumSecurityMode } : {}),
-    },
-  };
+  return buildRelayClientConfig({ connection, serverId, base });
 }
 
 function usesDesktopTransport(connection: HostConnection): boolean {
@@ -358,7 +362,6 @@ interface ProbeOptions {
   serverId?: string;
   timeoutMs?: number;
   password?: string;
-  localCredential?: DaemonClientConfig["localCredential"];
   capabilities?: DaemonClientConfig["capabilities"];
   trace?: DaemonClientConfig["trace"];
   createPluginClientBundleStore?: DaemonClientConfig["createPluginClientBundleStore"];

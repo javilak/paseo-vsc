@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.4
+
+- Embed the Paseo 0.22.4 web app and connect to the existing daemon through the VS Code extension host.
+
 ## 0.21.6
 
 - Embed the Paseo 0.21.6 web app.

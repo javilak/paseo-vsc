@@ -4,7 +4,7 @@ import { Redirect } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { getIsVscode } from "@/constants/platform";
 import { useOpenProjectWorkspace } from "@/hooks/use-open-project";
-import type { OpenProjectResult } from "@/hooks/open-project";
+import type { OpenWorkspaceResult } from "@/hooks/open-project";
 import { useHostRuntimeConnectionStatus, useHostRuntimeLastError } from "@/runtime/host-runtime";
 import { StartupSplashScreen, type VscodeStartupError } from "@/screens/startup-splash-screen";
 import { useSessionStore, type SessionState } from "@/stores/session-store";
@@ -74,7 +74,7 @@ function buildMatchHosts(input: {
 async function openVscodeFolder(input: {
   folder: string;
   autoOpenFolderRef: MutableRefObject<string | null>;
-  openProject: (folder: string) => Promise<OpenProjectResult>;
+  openProject: (folder: string) => Promise<OpenWorkspaceResult>;
   setAutoOpen: Dispatch<SetStateAction<VscodeAutoOpenState>>;
 }): Promise<void> {
   try {

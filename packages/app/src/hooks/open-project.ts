@@ -31,6 +31,9 @@ export interface OpenProjectFailure {
 }
 
 export type OpenProjectResult = OpenProjectSuccess | OpenProjectFailure;
+export type OpenWorkspaceResult =
+  | { ok: true; project: NonNullable<WorkspaceOpenPayload["workspace"]> }
+  | OpenProjectFailure;
 export type OpenProjectFailureReason = "directory_not_found" | "open_failed";
 export type { ProjectGithubCloneProtocol };
 
@@ -173,7 +176,7 @@ export async function cloneGithubProjectDirectly(
 
 export async function openProjectWorkspaceDirectly(
   input: OpenProjectWorkspaceDirectlyInput,
-): Promise<OpenProjectResult> {
+): Promise<OpenWorkspaceResult> {
   const normalizedServerId = input.serverId.trim();
   const trimmedPath = input.projectPath.trim();
   if (!normalizedServerId || !trimmedPath || !input.client || !input.isConnected) {

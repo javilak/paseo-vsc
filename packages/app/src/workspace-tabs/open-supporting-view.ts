@@ -26,7 +26,7 @@ import {
 
 interface WorkspaceViewInput {
   isCompact: boolean;
-  workspaceKey: string | null;
+  workspaceKey: string;
   supportsPaneSplits?: boolean;
   surfaceConfig?: WorkspaceSurfaceConfig;
 }
@@ -72,7 +72,6 @@ export function openComposerChanges(input: OpenWorkspaceChangesInput): string | 
 
 /** Opens the workspace pull request at its semantic destination. */
 export function openWorkspacePullRequest(input: OpenWorkspacePullRequestInput): string | null {
-  if (!input.workspaceKey) return null;
   const surface = input.surfaceConfig ?? getWorkspaceSurfaceConfig();
   if (!surface.showFileExplorer && !surface.showGitChanges) {
     return openWorkspaceTargetAtLocation({
@@ -104,13 +103,12 @@ export function openWorkspacePullRequest(input: OpenWorkspacePullRequestInput): 
 
 /** Adds a detected desktop PR once without revealing or selecting its destination. */
 export function autoOpenWorkspacePullRequest(input: {
-  workspaceKey: string | null;
+  workspaceKey: string;
   destination: PullRequestOpenLocation;
   surfaceConfig?: WorkspaceSurfaceConfig;
 }): string | null {
   const surface = input.surfaceConfig ?? getWorkspaceSurfaceConfig();
   if (!surface.showFileExplorer && !surface.showGitChanges) return null;
-  if (!input.workspaceKey) return null;
   const workspaceKey = input.workspaceKey;
   const store = useWorkspaceLayoutStore.getState();
   return store.autoOpenPullRequestTab(workspaceKey, () => {

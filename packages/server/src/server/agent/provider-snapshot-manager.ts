@@ -10,6 +10,7 @@ import type { Logger } from "pino";
 import type { UsageScope } from "@getpaseo/plugin/server/usage";
 import pLimit, { type LimitFunction } from "p-limit";
 
+import { invalidateExecutableCache } from "../../executable-resolution/executable-resolution.js";
 import { expandTilde } from "../../utils/path.js";
 import { withTimeout } from "../../utils/promise-timeout.js";
 import {
@@ -237,7 +238,10 @@ export interface ProviderDiagnosticResult {
 
 export interface AgentManagerProviderState {
   providerDefinitions: Partial<
-    Record<AgentProvider, Pick<ProviderDefinition, "enabled" | "derivedFromProviderId">>
+    Record<
+      AgentProvider,
+      Pick<ProviderDefinition, "enabled" | "derivedFromProviderId" | "nativeSessionStoreKey">
+    >
   >;
   clients: Partial<Record<AgentProvider, AgentClient>>;
   retiredProviders?: readonly AgentProvider[];
@@ -394,6 +398,7 @@ export class ProviderSnapshotManager {
   }
 
   async refreshSnapshotForCwd(options: ProviderSnapshotRefreshOptions): Promise<void> {
+    invalidateExecutableCache();
     const snapshotCwd = resolveSnapshotCwd(options.cwd);
     const target = createWorkspaceSnapshotTarget(snapshotCwd);
     const providers = this.resolveRefreshProviders(options.providers);
@@ -404,6 +409,7 @@ export class ProviderSnapshotManager {
   async refreshSettingsSnapshot(
     options: Omit<ProviderSnapshotRefreshOptions, "cwd"> = {},
   ): Promise<void> {
+    invalidateExecutableCache();
     const providers = this.resolveRefreshProviders(options.providers);
     await this.refreshAllTargets(providers ?? this.getProviderIds(), "manual");
   }
@@ -527,24 +533,45 @@ export class ProviderSnapshotManager {
   }
 
   /** Enabled providers that configure their own env or command, for host usage discovery. */
-  listProviderEnvironments(): ProviderUsageEnvironment[] {
-    return this.generation.order.flatMap((provider) => {
-      const definition = this.generation.definitions[provider];
-      const runtimeSettings = definition?.configuration?.runtimeSettings;
-      if (!definition?.enabled || (!runtimeSettings?.env && !runtimeSettings?.command)) return [];
-      const baseProvider = definition.derivedFromProviderId ?? provider;
-      const env = createProviderEnv({ baseEnv: process.env, runtimeSettings });
-      const { command, args } = buildProviderUsageLaunch(baseProvider, runtimeSettings, env);
-      return [
-        {
+  async listProviderEnvironments(): Promise<ProviderUsageEnvironment[]> {
+    const environments = await Promise.all(
+      this.generation.order.map(async (provider): Promise<ProviderUsageEnvironment | null> => {
+        const definition = this.generation.definitions[provider];
+        const runtimeSettings = definition?.configuration?.runtimeSettings;
+        if (!definition?.enabled || (!runtimeSettings?.env && !runtimeSettings?.command)) {
+          return null;
+        }
+        const baseProvider = definition.derivedFromProviderId ?? provider;
+        const client = this.ensureClient(provider, definition);
+        let resolvedLaunch: Awaited<ReturnType<NonNullable<AgentClient["resolveUsageLaunch"]>>>;
+        if (client.resolveUsageLaunch) {
+          try {
+            resolvedLaunch = await client.resolveUsageLaunch();
+          } catch (error) {
+            this.logger.warn(
+              { provider, err: error },
+              "Failed to resolve provider launch for usage discovery",
+            );
+          }
+        }
+        const env =
+          resolvedLaunch?.env ?? createProviderEnv({ baseEnv: process.env, runtimeSettings });
+        let launch: ProviderUsageEnvironment["launch"];
+        if (resolvedLaunch) {
+          launch = { command: resolvedLaunch.command, args: resolvedLaunch.args };
+        } else if (!client.resolveUsageLaunch) {
+          launch = buildProviderUsageLaunch(baseProvider, runtimeSettings, env);
+        }
+        return {
           provider: baseProvider,
           label: definition.label,
           env,
           configuredEnvKeys: Object.keys(runtimeSettings.env ?? {}),
-          launch: { command, args },
-        },
-      ];
-    });
+          ...(launch ? { launch } : {}),
+        };
+      }),
+    );
+    return environments.filter((entry): entry is ProviderUsageEnvironment => entry !== null);
   }
 
   private createAgentManagerState(
@@ -557,6 +584,7 @@ export class ProviderSnapshotManager {
       providerDefinitions[provider] = {
         enabled: definition.enabled,
         derivedFromProviderId: definition.derivedFromProviderId,
+        nativeSessionStoreKey: definition.nativeSessionStoreKey,
       };
       if (definition.enabled) {
         clients[provider] = this.ensureClient(provider, definition, providerClients);
@@ -1437,12 +1465,15 @@ export class ProviderSnapshotManager {
               const isGlobal =
                 catalogOptions.scope === "global" ||
                 boundTargets.includes(resolveProviderSnapshotTarget().snapshotCwd);
+              const failedRefresh =
+                current.result?.entry.status === "ready" &&
+                (entry.status !== "ready" || incomplete);
               if (
                 background &&
                 current.result &&
-                keepsPublishedResult({ published: current.result, next: result, incomplete })
+                (failedRefresh || current.result.contentHash === result.contentHash)
               ) {
-                if (entry.status !== "ready" || incomplete) {
+                if (failedRefresh) {
                   this.logger.warn(
                     {
                       provider,
@@ -1858,23 +1889,6 @@ function identifyEntry(entry: ProviderSnapshotEntry): ProviderSnapshotRecord {
     .update(JSON.stringify(["paseo.provider-result/1", content]))
     .digest("base64url");
   return { entry, contentHash };
-}
-
-/**
- * A background result replaces neither unchanged content nor a ready catalogue with a result that
- * is not ready or is incomplete. Providers report a failed startup probe as unavailable, so it
- * counts as transient too.
- */
-function keepsPublishedResult(options: {
-  published: ProviderSnapshotRecord;
-  next: ProviderSnapshotRecord;
-  incomplete: boolean;
-}): boolean {
-  const { published, next, incomplete } = options;
-  return (
-    published.contentHash === next.contentHash ||
-    (published.entry.status === "ready" && (next.entry.status !== "ready" || incomplete))
-  );
 }
 
 function toErrorMessage(error: unknown): string {

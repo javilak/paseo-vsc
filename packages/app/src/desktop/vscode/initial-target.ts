@@ -135,7 +135,7 @@ function resolveProjectRootMatch(
   const workspaces = Array.from(host.workspaces);
   const projectIds = new Set<string>();
   for (const workspace of workspaces) {
-    if (normalizePathForMatch(workspace.projectRootPath) === folderPath) {
+    if (workspace.projectId && normalizePathForMatch(workspace.projectRootPath) === folderPath) {
       projectIds.add(workspace.projectId);
     }
   }

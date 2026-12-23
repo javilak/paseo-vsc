@@ -519,7 +519,7 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         force: false,
       });
 
-      expect(models.find((model) => model.isDefault)?.id).toBe("claude-opus-5-5");
+      expect(models.find((model) => model.isDefault)?.id).toBe("claude-opus-5-6");
       expect(models.map((model) => model.id)).toContain("claude-fable-5");
     } finally {
       await fs.rm(emptyConfigDir, { recursive: true, force: true });
@@ -1183,7 +1183,7 @@ describe("ClaudeAgentSession features", () => {
         mcpServers: {
           paseo: {
             type: "http",
-            url: "http://127.0.0.1:6767/mcp/agents?callerAgentId=agent-1",
+            url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
             headers: { Authorization: "Bearer secret-token" },
           },
         },
@@ -1504,12 +1504,15 @@ describe("ClaudeAgentSession features", () => {
     }
   });
 
-  test.each([{ reportedVersion: "2.1.300" }, { reportedVersion: undefined }])(
+  test.each([
+    { reportedVersion: "2.1.300", deliveryPhrase: "over stdin" },
+    { reportedVersion: undefined, deliveryPhrase: "from the initialize request" },
+  ])(
     "retries without external MCP servers when an unreadable wrapper hits the SDK old-version initialize error (version=$reportedVersion)",
-    async ({ reportedVersion }) => {
+    async ({ reportedVersion, deliveryPhrase }) => {
       const versionPart = reportedVersion ? ` (version ${reportedVersion})` : "";
       const sdkError = new Error(
-        `This Claude Code${versionPart} is too old to read MCP servers from the initialize request, so it started without them. The session was ended and no further prompt was sent. Use the Claude Code bundled with this SDK, update the one you start (pathToClaudeCodeExecutable or spawnClaudeCodeProcess) to at least the bundled version, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them.`,
+        `This Claude Code${versionPart} is too old to read MCP servers ${deliveryPhrase}, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them.`,
       );
       const launches: Array<{ options: Record<string, unknown> }> = [];
       const fallbackMock = createQueryMock();
@@ -1668,7 +1671,11 @@ describe("ClaudeAgentSession features", () => {
       turnId: expect.stringMatching(/^foreground-turn-/),
     });
 
-    expect(launches[0]?.options.extraArgs).toEqual({ chrome: null, model: "x" });
+    expect(launches[0]?.options.extraArgs).toEqual({
+      chrome: null,
+      model: "x",
+      "replay-user-messages": null,
+    });
     await session.close();
   });
 
@@ -1697,7 +1704,7 @@ describe("ClaudeAgentSession features", () => {
     await session.startTurn("hello");
 
     const options = queryFactory.mock.calls[0]?.[0].options;
-    expect(options?.extraArgs).toEqual({ chrome: null });
+    expect(options?.extraArgs).toEqual({ chrome: null, "replay-user-messages": null });
     expect(options?.settings).toEqual({
       env: { ENABLE_TOOL_SEARCH: "false" },
       permissions: { deny: ["Monitor"] },
@@ -1726,7 +1733,7 @@ describe("ClaudeAgentSession features", () => {
     await session.startTurn("hello");
 
     const options = queryFactory.mock.calls[0]?.[0].options;
-    expect(options?.extraArgs).toEqual({});
+    expect(options?.extraArgs).toEqual({ "replay-user-messages": null });
     expect(options?.settings).toEqual({
       env: { ENABLE_TOOL_SEARCH: "false" },
       disableAllHooks: true,
@@ -2275,6 +2282,8 @@ describe("ClaudeAgentSession features", () => {
 
   test.each([
     ["supported model", "claude-opus-4-8", { type: "disabled" }, undefined],
+    ["Opus 5.6", "claude-opus-5-6", { type: "adaptive", display: "summarized" }, "medium"],
+    ["Sonnet 5.6", "claude-sonnet-5-6", { type: "adaptive", display: "summarized" }, "medium"],
     ["Mythos 5.1", "claude-mythos-5-1", { type: "adaptive", display: "summarized" }, "high"],
     ["Fable 5.2", "claude-fable-5-2", { type: "adaptive", display: "summarized" }, "medium"],
     ["Mythos 5.2", "claude-mythos-5-2", { type: "adaptive", display: "summarized" }, "medium"],
@@ -2325,25 +2334,28 @@ describe("ClaudeAgentSession features", () => {
     await session.close();
   });
 
-  test("rejects disabled thinking on Sonnet 5.5, which only runs with adaptive thinking", async () => {
-    const { queryFactory } = createQueryMock();
-    const client = new ClaudeAgentClient({
-      logger,
-      queryFactory,
-      resolveBinary: async () => "/test/claude/bin",
-    });
-    const session = await client.createSession({
-      provider: "claude",
-      cwd: process.cwd(),
-      model: "claude-sonnet-5-5",
-    });
+  test.each(["claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5"])(
+    "rejects disabled thinking on %s, which only runs with adaptive thinking",
+    async (model) => {
+      const { queryFactory } = createQueryMock();
+      const client = new ClaudeAgentClient({
+        logger,
+        queryFactory,
+        resolveBinary: async () => "/test/claude/bin",
+      });
+      const session = await client.createSession({
+        provider: "claude",
+        cwd: process.cwd(),
+        model,
+      });
 
-    await expect(session.setThinkingOption?.("off")).rejects.toThrow(
-      "Thinking option 'off' is not available for model 'claude-sonnet-5-5'",
-    );
+      await expect(session.setThinkingOption?.("off")).rejects.toThrow(
+        `Thinking option 'off' is not available for model '${model}'`,
+      );
 
-    await session.close();
-  });
+      await session.close();
+    },
+  );
 
   test("rejects an initial disabled-thinking config for an unsupported model", async () => {
     const { queryFactory } = createQueryMock();
@@ -4031,6 +4043,75 @@ describe("ClaudeAgentSession context window usage", () => {
     }
   });
 
+  test("maps a WebSearch result from the structured Output on the SDK user message", async () => {
+    const session = await createSessionForTest();
+    try {
+      await session.translateMessageToEvents({
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: "srvtoolu_web",
+              name: "WebSearch",
+              input: { query: "react native onLayout nativeEvent" },
+            },
+          ],
+        },
+      } as unknown as SDKMessage);
+
+      const events = await session.translateMessageToEvents({
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "srvtoolu_web",
+              content:
+                'Web search results for query: "react native onLayout nativeEvent"\n\nLinks: [{"title":"From the text","url":"https://example.com/text"}]',
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+        tool_use_result: {
+          query: "react native onLayout nativeEvent",
+          results: [
+            {
+              tool_use_id: "srvtoolu_01",
+              content: [
+                { title: "Improved width measurement", url: "https://example.com/onlayout" },
+              ],
+            },
+            "Here's what the search found.",
+          ],
+          durationSeconds: 3.1,
+        },
+      } as unknown as SDKMessage);
+
+      const toolCall = events.find(
+        (event) => event.type === "timeline" && event.item.type === "tool_call",
+      );
+      expect(toolCall).toMatchObject({
+        item: {
+          callId: "srvtoolu_web",
+          status: "completed",
+          detail: {
+            type: "search",
+            query: "react native onLayout nativeEvent",
+            toolName: "web_search",
+            webResults: [
+              { title: "Improved width measurement", url: "https://example.com/onlayout" },
+            ],
+            annotations: ["Here's what the search found."],
+            durationSeconds: 3.1,
+          },
+        },
+      });
+    } finally {
+      await session.close();
+    }
+  });
+
   async function collectStreamEvents(session: AgentSession, prompt = "turn") {
     const events: AgentStreamEvent[] = [];
     for await (const event of streamSession(session, prompt)) {
@@ -5277,6 +5358,99 @@ describe("ClaudeAgentSession context window usage", () => {
     }
   });
 
+  test("setMode updates cached runtime info and persistence metadata", async () => {
+    const client = new ClaudeAgentClient({
+      logger,
+      queryFactory: createQueryFactoryForTurns([
+        [{ ...createInitMessage(), permissionMode: "acceptEdits" }, createSuccessResult()],
+      ]),
+      resolveBinary: async () => "/test/claude/bin",
+    });
+    const session = await client.createSession({
+      provider: "claude",
+      cwd: process.cwd(),
+      modeId: "acceptEdits",
+    });
+    try {
+      await collectStreamEvents(session, "initialize");
+      // Prime both caches with the mode before the change.
+      expect((await session.getRuntimeInfo()).modeId).toBe("acceptEdits");
+      expect(session.describePersistence()?.metadata?.modeId).toBe("acceptEdits");
+
+      await session.setMode?.("bypassPermissions");
+
+      expect(await session.getCurrentMode()).toBe("bypassPermissions");
+      expect((await session.getRuntimeInfo()).modeId).toBe("bypassPermissions");
+      expect(session.describePersistence()?.metadata?.modeId).toBe("bypassPermissions");
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("settles the first tool call after a compaction whose summary is synthetic", async () => {
+    // Claude Code 2.1.330 sends the compaction summary as a user message marked isSynthetic
+    // (seen live after /compact), so it is skipped before it can consume the compaction state.
+    const session = await createSessionForTurns([
+      [
+        createCompactingStatus(),
+        createCompactBoundary({ compact_metadata: { trigger: "auto", pre_tokens: 167_000 } }),
+        {
+          type: "user",
+          parent_tool_use_id: null,
+          isSynthetic: true,
+          message: {
+            role: "user",
+            content: "This session is being continued from a previous conversation.",
+          },
+          uuid: "compact-summary-1",
+          session_id: "session-1",
+        },
+        {
+          type: "assistant",
+          parent_tool_use_id: null,
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: "toolu-after-compact",
+                name: "Bash",
+                input: { command: "ls" },
+              },
+            ],
+          },
+          uuid: "assistant-after-compact",
+          session_id: "session-1",
+        },
+        {
+          type: "user",
+          parent_tool_use_id: null,
+          message: {
+            role: "user",
+            content: [{ type: "tool_result", tool_use_id: "toolu-after-compact", content: "a.go" }],
+          },
+          uuid: "tool-result-after-compact",
+          session_id: "session-1",
+        },
+        createSuccessResult(),
+      ],
+    ]);
+
+    try {
+      const events = await collectStreamEvents(session, "keep working");
+      const statuses = events.flatMap((event) =>
+        event.type === "timeline" &&
+        event.item.type === "tool_call" &&
+        event.item.callId === "toolu-after-compact"
+          ? [event.item.status]
+          : [],
+      );
+      expect(statuses).toEqual(["running", "completed"]);
+    } finally {
+      await session.close();
+    }
+  });
+
   test("reports the plan mode Claude enters on its own with EnterPlanMode", async () => {
     // Claude Code announces a mode it switched to itself as a status message
     // carrying the new permissionMode, right after the EnterPlanMode tool call.
@@ -5310,6 +5484,7 @@ describe("ClaudeAgentSession context window usage", () => {
         expect.objectContaining({ type: "mode_changed", currentModeId: "plan" }),
       );
       expect(await session.getCurrentMode()).toBe("plan");
+      expect(session.describePersistence()?.metadata?.modeId).toBe("plan");
     } finally {
       await session.close();
     }

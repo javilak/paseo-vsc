@@ -7,6 +7,7 @@ import {
   openProjectDirectly,
   openProjectWorkspaceDirectly,
   type OpenProjectResult,
+  type OpenWorkspaceResult,
   type ProjectGithubCloneProtocol,
 } from "@/hooks/open-project";
 import { generateDraftId } from "@/stores/draft-keys";
@@ -100,7 +101,7 @@ export function useCloneGithubProject(
 
 export function useOpenProjectWorkspace(
   serverId: string | null,
-): (path: string) => Promise<OpenProjectResult> {
+): (path: string) => Promise<OpenWorkspaceResult> {
   const normalizedServerId = serverId?.trim() ?? "";
   const client = useHostRuntimeClient(normalizedServerId);
   const isConnected = useHostRuntimeIsConnected(normalizedServerId);

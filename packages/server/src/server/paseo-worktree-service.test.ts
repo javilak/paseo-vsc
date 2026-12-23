@@ -1110,6 +1110,7 @@ test("passes untrusted: true to worktree.create.after and workspace.create.after
     headRepositorySshUrl: null,
     headRepositoryUrl: "https://github.com/fork-owner/repo.git",
     isCrossRepository: true,
+    headTrust: { trusted: false, headRepository: "fork-owner/repo" },
     checkoutRefs: [{ remoteName: "origin", remoteRef: `refs/pull/${number}/head` }],
   });
 
@@ -1347,6 +1348,7 @@ function createGitHubServiceStub(): ForgeService {
       headRepositorySshUrl: null,
       headRepositoryUrl: null,
       isCrossRepository: false,
+      headTrust: { trusted: true },
     }),
     getCurrentPullRequestStatus: async () => null,
     createPullRequest: async () => ({
@@ -1388,6 +1390,10 @@ function createWorkspaceGitServiceStub(): WorkspaceGitService {
           mainRepoRoot: null,
         };
       }
+    },
+    getGitSnapshot: async (cwd) => {
+      const { cwd: snapshotCwd, git, forgeWeb } = createWorkspaceGitSnapshot(cwd);
+      return { cwd: snapshotCwd, git, ...(forgeWeb ? { forgeWeb } : {}) };
     },
     getSnapshot: async (cwd) => createWorkspaceGitSnapshot(cwd),
     resolveForge: async () => null,

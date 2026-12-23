@@ -27,7 +27,9 @@ import type {
   WorktreeScriptResult,
 } from "../../worktree-bootstrap.js";
 import type { WorkspaceRuntimeStore } from "../../workspace-runtime-store/index.js";
+import { createTestProjectConfigStore } from "../../../test-utils/project-config-store.js";
 import { createWorkspaceScriptsService } from "./workspace-scripts-service.js";
+import type { PluginLifecycle } from "../../plugins/lifecycle/index.js";
 
 const logger = pino({ level: "silent" });
 
@@ -70,6 +72,7 @@ interface BuildOptions {
   runtimeStore?: Pick<WorkspaceRuntimeStore, "get">;
   automationError?: Error;
   getGlobalServicePorts?: () => Promise<PaseoServicePortAllocation | undefined>;
+  lifecycle?: Pick<PluginLifecycle, "before">;
 }
 
 function buildService(options: BuildOptions = {}) {
@@ -89,11 +92,13 @@ function buildService(options: BuildOptions = {}) {
     terminalManager:
       options.terminalManager === undefined ? availableTerminalManager : options.terminalManager,
     tunnelManager: options.tunnelManager ?? null,
+    projectConfigStore: createTestProjectConfigStore(),
     workspaceRegistry: fakeWorkspaceRegistry(workspace),
     workspaceRuntimeStore: options.runtimeStore ?? fakeRuntimeStore(),
     getDaemonTcpHost: () => "127.0.0.1",
     resolveScriptHealth: null,
     getGlobalServicePorts: options.getGlobalServicePorts ?? (async () => undefined),
+    lifecycle: options.lifecycle ?? null,
     logger,
     emit: (message) => emitted.push(message),
     publishStatusUpdate: (message) => published.push(message),
@@ -514,6 +519,32 @@ describe("start", () => {
         error: null,
       },
     });
+  });
+
+  test("runs command.run.before with purpose port when preparing a service script", async () => {
+    const hookRequests: Array<{ name: string; request: unknown }> = [];
+    const lifecycle: Pick<PluginLifecycle, "before"> = {
+      async before(name, hookRequest) {
+        hookRequests.push({ name, request: hookRequest });
+        return hookRequest;
+      },
+    };
+    const { service, spawnCalls } = buildService({ lifecycle });
+    await service.start(request);
+    await spawnCalls[0].prepareCommand?.({ command: "/usr/bin/portmake", env: {} });
+
+    expect(hookRequests).toEqual([
+      {
+        name: "command.run.before",
+        request: {
+          workspaceId: "ws-1",
+          cwd: "/tmp/repo",
+          purpose: "port",
+          command: "/usr/bin/portmake",
+          env: {},
+        },
+      },
+    ]);
   });
 
   test("reports the launcher error when spawning fails", async () => {

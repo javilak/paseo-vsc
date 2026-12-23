@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { overlays, type OverlayEntry, type KeyboardInputEvent } from "./overlays";
-import type { OverlayRegistration } from "./overlay-contract";
+import type { ResolvedOverlayRegistration } from "./overlay-contract";
 type WebOverlayKeyHandler = (event: KeyboardInputEvent) => boolean;
 
 /** A DOM element, or a component handle that knows how to focus itself (such as a text input). */
@@ -49,6 +49,7 @@ interface WebOverlayEntry {
   restoreFocus: FocusTarget | null;
   openerElement: Element | null;
   manageFocus: boolean;
+  initialFocus: "first-control" | "container";
 }
 
 const MAX_FOCUS_TRAP_BOUNCES = 4;
@@ -182,7 +183,8 @@ function recordFocusTrapAttempt(entry: WebOverlayEntry): void {
 function enforceFocusWithinOverlay(entry: WebOverlayEntry, scope: HTMLElement): void {
   isEnforcingWebOverlayFocus = true;
   try {
-    focusFirstElement(scope);
+    if (entry.initialFocus === "container") scope.focus();
+    else focusFirstElement(scope);
   } finally {
     isEnforcingWebOverlayFocus = false;
   }
@@ -293,6 +295,7 @@ function detachWebOverlayListeners(): void {
 
 function addWebOverlay(entry: WebOverlayEntry): (options?: RemoveWebOverlayOptions) => void {
   const registration: OverlayEntry = {
+    manageFocus: entry.manageFocus,
     getLayer: entry.getLayer,
     getKeys: entry.getKeys,
     onKeyDown: (event) => dispatchOverlayEntry(entry, event),
@@ -372,9 +375,10 @@ export function useOverlayKeys({
   layer,
   keys,
   onKeyDown,
-  manageFocus = true,
+  manageFocus,
+  initialFocus = "first-control",
   restoreFocusRef: preferredRestoreFocusRef,
-}: OverlayRegistration) {
+}: ResolvedOverlayRegistration) {
   const scopeRef = useRef<HTMLElement | null>(null);
   const keysRef = useRef(keys);
   keysRef.current = keys;
@@ -434,10 +438,11 @@ export function useOverlayKeys({
       restoreFocus: capturedFocusRef.current?.restoreFocus ?? null,
       openerElement: capturedFocusRef.current?.openerElement ?? null,
       manageFocus,
+      initialFocus,
     };
     removeEntryRef.current = addWebOverlay(entry);
     registeredRef.current = true;
-  }, [manageFocus]);
+  }, [initialFocus, manageFocus]);
 
   const setScope = useCallback(
     (node: unknown) => {

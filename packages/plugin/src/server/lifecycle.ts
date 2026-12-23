@@ -15,7 +15,7 @@ export interface PluginHookContext {
 
 export interface PluginHookWorkspace {
   id: string;
-  projectId: string;
+  projectId: string | null;
   cwd: string;
   name: string | null;
   archivedAt: string | null;
@@ -101,18 +101,49 @@ export interface PluginTerminalCreateRequest {
   wrap?: PluginLaunchWrap;
 }
 
-/** A `paseo.json` worktree setup or teardown command Paseo is about to run. */
+/**
+ * A command Paseo is about to run outside a terminal: a `paseo.json` worktree setup or teardown
+ * command, or the `servicePorts.portScript` that picks a service's port (from `paseo.json` or the
+ * daemon config).
+ */
 export interface PluginCommandRunRequest {
   /** Null when a worktree is archived by path and no workspace record remains. */
   readonly workspaceId: string | null;
   readonly cwd: string;
-  readonly purpose: "setup" | "teardown";
-  /** The command as written in `paseo.json`. Paseo runs it through a shell. */
+  /** `port` is the port script. Later releases can add values, so handle one you do not know. */
+  readonly purpose: "setup" | "teardown" | "port";
+  /**
+   * The command as configured. Paseo runs setup and teardown through a shell, and `portScript` as
+   * an executable without a shell.
+   */
   readonly command: string;
   /** Environment overrides for the command; excludes the daemon's inherited environment. */
   env: Record<string, string>;
-  /** Start the command's shell as `[...wrap, shell, ...shellArgs]`. */
+  /**
+   * Start setup and teardown's shell as `[...wrap, shell, ...shellArgs]`, and `portScript` as
+   * `[...wrap, command, ...args]`.
+   */
   wrap?: PluginLaunchWrap;
+}
+
+/** Something archiving a workspace would destroy or interrupt that Restore cannot bring back. */
+export interface PluginArchiveWarning {
+  /** A complete sentence shown to the user as written. */
+  message: string;
+  /** Your own stable id for this kind of warning. */
+  code?: string;
+}
+
+/** Waiting checks that report warnings instead of changing a request. */
+export interface PluginHookChecks {
+  /**
+   * Runs before a non-forced archive and when a client previews one. Report what archiving would
+   * destroy or interrupt; change nothing. Any warning blocks the archive until the user forces it.
+   */
+  "workspace.archive.before": {
+    payload: { workspace: PluginHookWorkspace };
+    result: { warnings: PluginArchiveWarning[] };
+  };
 }
 
 export interface PluginHookAgent {
@@ -239,7 +270,7 @@ export type PluginHooks = {
   };
 } & { [Name in keyof PluginHookEvents]: { payload: PluginHookEvents[Name] } } & {
   "worktree.create.after": { payload: { worktree: PluginHookWorktree } };
-};
+} & PluginHookChecks;
 
 export type PluginHookPayload<Name extends keyof PluginHooks> = {
   [Key in keyof PluginHooks]: PluginHooks[Key] extends { request: infer Request }
@@ -285,6 +316,7 @@ export interface PluginLifecycleRegistration {
 export const pluginHookRegistry = {
   "workspace.create.before": { waits: true },
   "workspace.create.after": { waits: false },
+  "workspace.archive.before": { waits: true },
   "workspace.archive.after": { waits: false },
   "worktree.create.before": { waits: true },
   "worktree.create.after": { waits: true },
